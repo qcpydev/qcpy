@@ -1,7 +1,7 @@
 #include <block.h>
 #include <qlog.h>
 #include <qlog_graph.h>
-#include <stdatomic.h>
+#include <stdalign.h>
 #include <stdint.h>
 
 #pragma once
@@ -26,19 +26,20 @@
 
 typedef struct exporter_migrate_queue_s {
   atomic_size_t head;
-  dont_use_cache_align_t _head[CACHE_LINE_SIZE - sizeof(atomic_size_t)];
-
   atomic_size_t tail;
   dont_use_cache_align_t _tail[CACHE_LINE_SIZE - sizeof(atomic_size_t)];
 
-  qlog_entry_t entries[EXPORTER_MIGRATE_QUBIT_QUEUE_SIZE];
+  alignas(CACHE_LINE_SIZE)
+      qlog_entry_t entries[EXPORTER_MIGRATE_QUBIT_QUEUE_SIZE];
+  alignas(CACHE_LINE_SIZE) bool _dont_use_headroom;
 } exporter_migrate_queue_t;
 
 typedef struct exporter_migrate_s {
   exporter_migrate_queue_t queues[QUBIT_MAX_SIZE];
   qlog_entry_id_t last_entry_id;
   bitmask_t qubits_used;
-  uint64_t qlog_id;
+  atomic_size_t qlog_id;
+  atomic_uint8_t ready;
   // TODO: pass in uuid from user request to quack
 } exporter_migrate_t;
 
@@ -53,6 +54,7 @@ extern "C" {
 void exporter_migrate_dequeue_single(exporter_migrate_t *exporter_migrate,
                                      qubit_t qubit,
                                      qlog_entry_t *entry_dequeue);
+uint8_t exporter_migrate_get_ready_status();
 #ifdef __cplusplus
 }
 #endif

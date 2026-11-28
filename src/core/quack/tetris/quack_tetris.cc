@@ -1,3 +1,4 @@
+#include <iostream>
 #include <mutex>
 #include <quack_tetris.h>
 
@@ -24,6 +25,7 @@ void QuackTetris::QuackImporterTetris::insert_entry(
     qlog_entry_id_t last_entry) const {
   assert(qlog_entry.qubit_count && qlog_entry.qubit_bitmask & (size_t)1
                                                                   << qubit);
+  std::cout << &qlog_entry << "\n";
 
   const auto is_tetris_full = [this, qubits_used, qlog_entry,
                                last_entry]() -> bool {

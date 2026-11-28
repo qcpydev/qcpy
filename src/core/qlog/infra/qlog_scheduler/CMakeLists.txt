@@ -7,6 +7,7 @@ target_include_directories(qlog_scheduler PUBLIC
 target_link_libraries(qlog_scheduler PUBLIC
     qlog
     qlog_entry
+    qlog_thread_pool
     qlog_register
     qcpy_error
 )

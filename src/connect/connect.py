@@ -3,6 +3,7 @@ import ctypes
 from typing import List
 from .port_entry import Block, Block_Type, IMPORT_MAX_SIZE
 from collections import defaultdict
+from functools import lru_cache
 
 QUBIT_MAX_SIZE = 64
 BLOCK_BYTE_SIZE = 64
@@ -59,6 +60,21 @@ class Connect:
 
         self.qcpy_connect.dock_create_qc.argtypes = [ctypes.c_uint8]
         self.qcpy_connect.dock_create_qc.restype = ctypes.c_size_t
+
+        self.qcpy_connect.dock_add_new.argtypes = [
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+        ]
 
         assert (
             ctypes.sizeof(Block) == BLOCK_BYTE_SIZE
@@ -147,11 +163,29 @@ class Connect:
     ) -> None:
 
         assert reg != 0
+
         if not self.__validate_control_target_qubits__(
             controlled_qubits, target_qubits
         ):
             return
 
+        controlled_bitmask = 0
+        controlled_bitpack = 0
+        target_bitmask = 0
+        target_bitpack = 0
+        param_bitpack = 0
+
+        qubit_bitmask = self.__create_qubit_bitmask__(qubits)
+
+        if controlled_qubits:
+            controlled_bitmask = self.__create_qubit_bitmask__(controlled_qubits)
+            controlled_bitpack = self.__create_qubit_bitpack__(controlled_qubits)
+
+        if target_qubits:
+            target_bitmask = self.__create_qubit_bitmask__(target_qubits)
+            target_bitpack = self.__create_qubit_bitpack__(target_qubits)
+
+        """
         new_block = Block()
 
         new_block.qubit_bitmask = self.__create_qubit_bitmask__(qubits)
@@ -171,19 +205,33 @@ class Connect:
         # whelp...shit this is hitting performance, fuck it lets just hit this in a int maybe
         # new_block.param_bitpack = self.__create_qubit_bitpack__([int(theta), int(phi), int(lmbda)])
 
+        new_block.param_bitpack = 0
         new_block.reg = reg
-        new_block.qubits = len(qubits)
-        new_block.theta = theta
-        new_block.phi = phi
-        new_block.lmbda = lmbda
         new_block.gate = gate
+        new_block.qubits = len(qubits)
         new_block.size = size
         new_block.controlled_count = len(controlled_qubits)
         new_block.target_count = len(target_qubits)
+        new_block.type = 0
         new_block.inverted = False
         new_block.big_endian = False
+        new_block.used = False
+        """
 
-        self.qcpy_connect.dock_add(new_block)
+        self.qcpy_connect.dock_add_new(
+            qubit_bitmask,
+            controlled_bitmask,
+            target_bitmask,
+            controlled_bitpack,
+            target_bitpack,
+            param_bitpack,
+            reg,
+            gate,
+            len(qubits),
+            size,
+            len(controlled_qubits),
+            len(target_qubits),
+        )
 
     def add_quantum_circuit(self, qubits: int) -> int:
         temp_count = self.qcpy_connect.dock_create_qc(qubits)

@@ -6,7 +6,6 @@
 #include <qlog_infra.h>
 #include <qlog_optimize.h>
 #include <semaphore.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -40,10 +39,9 @@ void exporter_process() {
   bitmask_t work_id = 0;
   qlog_t *qlog = exporter_signal_item_dequeue(&work_id);
   assert(qlog && work_id);
+  pthread_mutex_lock(&qlog->backlog.lock);
 
-  pthread_mutex_lock(&qlog->lock);
-
-  // printf("hello from exporter! %p, %lu\n", qlog, qlog->graph->node_count);
+  printf("hello from exporter! %p, %lu\n", qlog, qlog->graph->node_count);
 
   qlog_graph_t *qlog_graph = qlog->graph;
   assert(qlog_graph);
@@ -59,8 +57,10 @@ void exporter_process() {
 
   exporter_migrate_fill_queue(qlog_graph_walk, qlog_graph->size);
 
-  //qlog_handle_flush_aftermath(qlog);
-  pthread_mutex_unlock(&qlog->lock);
+  // TODO: have it so we keep a new checkpoint of what has been flushed over to
+  // quack to stop sending over the same information.
+  // qlog_handle_flush_aftermath(qlog);
+  pthread_mutex_unlock(&qlog->backlog.lock);
 }
 
 exporter_signal_item_t *exporter_signal_item_init(qlog_t *qlog) {
@@ -93,6 +93,7 @@ qlog_t *exporter_signal_item_dequeue(bitmask_t *work_id) {
   assert(*work_id != 0);
 
   exporter_signal.items = exporter_signal.items->next;
+
   if (!exporter_signal.items) {
     exporter_signal.last = NULL;
   }

@@ -11,6 +11,7 @@ build_release: configure
 
 build_debug: configure
 	cmake -G Ninja -S . -B $(BUILD_DIR) -DCMAKE_TOOLCHAIN_FILE=$(BUILD_DIR)/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
+
 	cmake --build $(BUILD_DIR)
 
 test: build_debug

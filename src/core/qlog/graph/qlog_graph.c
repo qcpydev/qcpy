@@ -8,20 +8,20 @@
 
 qlog_graph_t *qlog_graph_init(qubit_t size) {
   qlog_graph_t *qlog_graph = NULL;
-  qlog_graph = (qlog_graph_t *)malloc(sizeof(qlog_graph_t));
+  qlog_graph = (qlog_graph_t *)calloc(1, sizeof(qlog_graph_t));
   assert(qlog_graph);
-  memset(qlog_graph, 0, sizeof(qlog_graph_t));
 
   qlog_graph->size = size;
 
-  qlog_graph->nodes = (qlog_node_t **)malloc(sizeof(qlog_node_t *) * size);
+  qlog_graph->nodes = (qlog_node_t **)calloc(1, sizeof(qlog_node_t *) * size);
 
   assert(qlog_graph->nodes);
 
   qlog_graph->node_checkpoint =
-      (qlog_node_t **)malloc(sizeof(qlog_node_t *) * size);
+      (qlog_node_t **)calloc(1, sizeof(qlog_node_t *) * size);
 
-  qlog_graph->nodes_last = (qlog_node_t **)malloc(sizeof(qlog_node_t *) * size);
+  qlog_graph->nodes_last =
+      (qlog_node_t **)calloc(1, sizeof(qlog_node_t *) * size);
 
   for (uint16_t i = 0; i < size; ++i) {
     qlog_graph->nodes[i] = 0;

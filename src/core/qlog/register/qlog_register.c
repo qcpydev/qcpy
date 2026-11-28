@@ -34,8 +34,6 @@ void qlog_register_buf_delete(qlog_register_buf_t *qlog_register_buf) {
 void qlog_register_add(qlog_register_buf_t *qlog_register_buf, block_t *block) {
   assert(block->type == BLOCK_QLOG_ENTRY);
 
-  uint64_t qubits = block->size;
-
   assert(qlog_register_buf);
   assert(qlog_register_buf->qlog->id == block->reg);
 
@@ -43,6 +41,7 @@ void qlog_register_add(qlog_register_buf_t *qlog_register_buf, block_t *block) {
 
   assert(qlog_register_buf->qlog);
   assert(qlog_register_buf->qlog->id == block->reg);
+  assert(qlog_register_buf->qlog->qubit_count == block->size);
 
   qlog_append(qlog, block);
 }
@@ -72,6 +71,12 @@ void qlog_register_handle_input(qlog_register_buf_t **register_finder,
       assert((*register_finder)->qlog->id == block->reg);
     }
   }
+#ifdef DEBUG
+  else
+    (block->type == BLOCK_QLOG_CREATE) {
+      assert(!*qlog_register_buf_find(thread_register_pool, block->reg));
+    }
+#endif
 
   switch (block->type) {
   case BLOCK_FLUSH_ENTRY:
@@ -86,8 +91,9 @@ void qlog_register_handle_input(qlog_register_buf_t **register_finder,
   case BLOCK_QLOG_CREATE:
     assert(sizeof(bitmask_t) == (sizeof(reg_t)));
     reg_t reg = block->qubit_bitmask;
+
     *register_finder =
-        qlog_register_buf_init(thread_register_pool, block->qubits, reg);
+        qlog_register_buf_init(thread_register_pool, block->size, reg);
     assert(*register_finder);
     break;
   default:

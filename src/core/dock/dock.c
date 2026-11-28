@@ -8,10 +8,12 @@
 #include <pthread.h>
 #include <qcpy_error.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/random.h>
 #include <unistd.h>
 
 export_t *exporter;
@@ -22,7 +24,6 @@ int global_queues_shared_fd = -1;
 
 int temp_migrate_memfd;
 exporter_migrate_t *exporter_migrate_watcher;
-
 bootarg_wrapper_t qcpy_bootarg_wrapper;
 
 void dock_wait_for_qcpy_core_boot() {
@@ -59,8 +60,6 @@ static void dock_port_qcpy_core_init() {
   assert(block_buffer_global_queues);
   assert(global_queues_shared_fd != -1);
 }
-
-inline static void dock_port_setup_get_qc_key() { srand(time(NULL)); }
 
 void dock_setup_global_shared_mem() {
   dock_port_qcpy_core_init();
@@ -119,15 +118,14 @@ static void dock_run_quack_boot() {
 
 void dock_run_boot() {
   dock_setup_global_shared_mem();
-  dock_port_setup_get_qc_key();
 
   dock_run_qcpy_core_boot();
   dock_run_quack_boot();
 }
 
 void dock_create_random_id(block_t *block) {
-  block->qubit_bitmask = rand();
-  block->qubit_bitmask |= (size_t)rand() << (sizeof(int));
+  getrandom(&block->qubit_bitmask, sizeof(size_t), 0);
+  assert(block->qubit_bitmask);
 }
 
 void dock_get_qc_print(reg_t flush_reg) {
@@ -159,7 +157,7 @@ size_t dock_create_qc(qubit_t qubits) {
 
   block_t temp_block = {0};
   temp_block.type = BLOCK_QLOG_CREATE;
-  temp_block.qubits = qubits;
+  temp_block.size = qubits;
 
   dock_create_random_id(&temp_block);
   temp_block.reg = temp_block.qubit_bitmask;
@@ -171,6 +169,31 @@ size_t dock_create_qc(qubit_t qubits) {
 void dock_add(block_t *block) {
   block->type = BLOCK_QLOG_ENTRY;
   block_enqueue(block_buffer_global_queues, block);
+}
+
+// Keeping here just in case, need to do more testing with this to avoid ctypes
+// python alloc
+void dock_add_new(bitmask_t qubit_bitmask, bitmask_t controlled_bitmask,
+                  bitmask_t target_bitmask, bitpack_t controlled_bitpack,
+                  bitpack_t target_bitpack, size_t param_bitpack, reg_t reg,
+                  gate_t gate, qubit_t qubits, qubit_t size,
+                  qubit_t controlled_count, qubit_t target_count) {
+
+  block_t block = {
+      .reg = reg,
+      .qubit_bitmask = qubit_bitmask,
+      .controlled_bitmask = controlled_bitmask,
+      .target_bitmask = target_bitmask,
+      .controlled_bitpack = controlled_bitpack,
+      .target_bitpack = target_bitpack,
+      .size = size,
+      .controlled_count = controlled_count,
+      .target_count = target_count,
+  };
+
+  block.type = BLOCK_QLOG_ENTRY;
+
+  block_enqueue(block_buffer_global_queues, &block);
 }
 
 static void dock_run_setup_qcpy_core_bootargs(char *args[]) {

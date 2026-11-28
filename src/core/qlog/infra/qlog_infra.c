@@ -2,11 +2,15 @@
 #include <sched.h>
 
 void qlog_infra_init() {
+  qlog_scheduler_set_cpu_affis();
+
+  for (uint64_t i = 0; i < IMPORTER_FUNNEL; ++i) {
+    qlog_thread_pool_init(i);
+  }
+
+  qlog_thread_pool_cleaners_init();
 
   qlog_thread_pool_admin_start();
-  for (uint64_t i = 0; i < IMPORTER_FUNNEL; ++i) {
-    qlog_thread_pool_init(i, &qlog_scheduler.attributes[i]);
-  }
 }
 
 qlog_t *qlog_infra_find_qlog(int reg) {

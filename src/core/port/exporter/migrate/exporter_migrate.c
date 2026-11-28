@@ -7,7 +7,6 @@
 #include <qcpy_error.h>
 #include <semaphore.h>
 #include <stdatomic.h>
-#include <string.h>
 #include <sys/prctl.h>
 #include <unistd.h>
 
@@ -19,16 +18,26 @@ void exporter_migrate_enqueue_single(exporter_migrate_t *exporter_migrate,
   assert(exporter_migrate);
   assert(qlog_entry);
   assert(qlog_entry->qubit_bitmask & ((bitmask_t)1 << qubit));
+
   for (;;) {
     atomic_size_t tail = atomic_load_explicit(
         &exporter_migrate->queues[qubit].tail, memory_order_acquire);
 
     atomic_size_t next_idx = EXPORT_MIGRATE_QUEUE_GET_IDX(tail + 1);
 
+    atomic_uint8_t get_ready =
+        atomic_load_explicit(&exporter_migrate->ready, memory_order_acquire);
+
     if (next_idx == atomic_load_explicit(&exporter_migrate->queues[qubit].head,
                                          memory_order_acquire)) {
       continue;
     }
+
+    atomic_store_explicit(&exporter_migrate->ready,
+                          get_ready |=
+                          1 << qubit % QUACK_CORE_IMPORT_THREAD_COUNT,
+                          memory_order_release);
+
     exporter_migrate->queues[qubit].entries[next_idx] = *qlog_entry;
     atomic_store_explicit(&exporter_migrate->queues[qubit].tail, next_idx,
                           memory_order_release);
@@ -45,6 +54,9 @@ void exporter_migrate_dequeue_single(exporter_migrate_t *exporter_migrate,
   atomic_size_t head = atomic_load_explicit(
       &exporter_migrate->queues[qubit].head, memory_order_acquire);
 
+  atomic_uint8_t get_ready =
+      atomic_load_explicit(&exporter_migrate->ready, memory_order_acquire);
+
   if (head == atomic_load_explicit(&exporter_migrate->queues[qubit].tail,
                                    memory_order_acquire)) {
     entry_dequeue->qubit_count = 0;
@@ -52,7 +64,6 @@ void exporter_migrate_dequeue_single(exporter_migrate_t *exporter_migrate,
   }
 
   *entry_dequeue = exporter_migrate->queues[qubit].entries[head];
-
   atomic_store_explicit(&exporter_migrate->queues[qubit].head,
                         EXPORT_MIGRATE_QUEUE_GET_IDX(head + 1),
                         memory_order_release);
@@ -139,4 +150,8 @@ void exporter_migrate_fill_queue(qlog_node_t **qlog_nodes, uint32_t size) {
       multi_work = exporter_migrate_multi_work(qlog_nodes, size);
     } while (multi_work);
   } while (single_work || multi_work);
+}
+
+uint8_t exporter_migrate_get_ready_status() {
+  return atomic_load_explicit(&exporter_migrate->ready, memory_order_acquire);
 }

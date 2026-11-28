@@ -56,6 +56,8 @@
 
 #define BLOCK_BITMASK_MAX ((bitmask_t)1 << 63)
 
+#define QUACK_CORE_IMPORT_THREAD_COUNT 4
+
 /* typedefs for block.h  */
 
 /* Used to identify what is in the buffer queue  */
@@ -76,12 +78,14 @@ typedef std::atomic<pthread_t> block_queue_tid_t;
 typedef std::atomic<std::size_t> atomic_size_t;
 typedef std::atomic<bool> atomic_bool;
 typedef std::atomic<int> atomic_memfd_t;
+typedef std::atomic<uint8_t> atomic_uint8_t;
 #else
 #include <complex.h>
 typedef float complex float_comp;
 typedef atomic_size_t block_idx_t;
 typedef _Atomic(pthread_t) block_queue_tid_t;
 typedef atomic_int atomic_memfd_t;
+typedef _Atomic(uint8_t) atomic_uint8_t;
 #endif
 
 typedef char dont_use_cache_align_t;

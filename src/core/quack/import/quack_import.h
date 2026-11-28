@@ -1,11 +1,12 @@
 #include <base_tools.h>
+#include <condition_variable>
 #include <exporter_migrate.h>
+#include <iostream>
 #include <quack_start.h>
 #include <quack_tetris.h>
 #include <sys/mman.h>
 #include <thread>
 #include <unistd.h>
-#include <vector>
 
 #pragma once
 #ifndef QUACK_IMPORT_H
@@ -13,6 +14,7 @@
 
 namespace QuackImport {
 void quack_importer_worker_thread(size_t start_range);
+void quack_importer_admin_thread(void);
 
 class QuackImporter {
 public:
@@ -28,19 +30,56 @@ public:
     return start_range + (QUBIT_MAX_SIZE / quack_import_thread_count) - 1;
   }
 
+  inline size_t get_thread_id(size_t start_range) const {
+    return start_range % quack_import_thread_count;
+  }
+
   exporter_migrate_t *get_exporter() const { return to_import_from; };
 
+  std::mutex inline &get_lock(size_t start_range) const {
+    return locks.at(get_thread_id(start_range));
+  };
+
+  std::condition_variable &get_cond(size_t start_range) const {
+    return conds.at(get_thread_id(start_range));
+  }
+
+  const inline bool is_work_ready(size_t start_range) const {
+    return ready_thread_bitmask & get_thread_id(start_range);
+  }
+
+  const inline bool ready_new_work(uint8_t ready_bitmask) const {
+    bool work_happening = ready_bitmask &= ready_thread_bitmask;
+
+    ready_thread_bitmask |= ready_bitmask;
+
+    for (auto i{0uz}; i < quack_import_thread_count; ++i) {
+      if ((1 << i) & ready_bitmask) {
+        get_cond(i).notify_one();
+      }
+    }
+
+    return work_happening;
+  }
+
   friend void quack_importer_worker_thread(size_t start_range);
+  friend void quack_importer_admin_thread();
 
 private:
-  static constexpr size_t quack_import_thread_count = 4;
+  static constexpr size_t quack_import_thread_count =
+      QUACK_CORE_IMPORT_THREAD_COUNT;
   static_assert(!(quack_import_thread_count - 1 & (quack_import_thread_count)));
 
   mutable exporter_migrate_t *to_import_from;
-  std::vector<std::thread> threads;
 
-  explicit QuackImporter(const QuackStart::QuackBootArgs &bootargs)
-      : threads{quack_import_thread_count} {
+  std::thread admin_thread;
+  std::array<std::thread, quack_import_thread_count> threads;
+  mutable std::array<std::mutex, quack_import_thread_count> locks;
+  mutable std::array<std::condition_variable, quack_import_thread_count> conds;
+
+  mutable uint8_t ready_thread_bitmask : quack_import_thread_count;
+
+  explicit QuackImporter(const QuackStart::QuackBootArgs &bootargs) {
     int exporter_shared_memfd = bootargs.get_export_migrate_memfd();
 
     assert(exporter_shared_memfd > 0);
@@ -51,10 +90,13 @@ private:
 
     assert(to_import_from != MAP_FAILED);
 
-    for (auto i{0}; i < quack_import_thread_count; ++i) {
-      threads.emplace_back(quack_importer_worker_thread,
-                           i * (QUBIT_MAX_SIZE / quack_import_thread_count));
+    for (auto i{0uz}; i < quack_import_thread_count; ++i) {
+      threads.at(i) =
+          std::thread(quack_importer_worker_thread,
+                      i * (QUBIT_MAX_SIZE / quack_import_thread_count));
     }
+
+    admin_thread = std::thread(quack_importer_admin_thread);
   };
 
   ~QuackImporter() {
@@ -62,6 +104,10 @@ private:
       if (thread.joinable()) {
         thread.join();
       }
+    }
+
+    if (admin_thread.joinable()) {
+      admin_thread.join();
     }
   };
 };
