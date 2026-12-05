@@ -133,29 +133,30 @@ static void *qlog_thread_pool_cleaner(void *idx) {
   while (qlog_thread_pool_open) {
     pthread_mutex_lock(&qlog_thread_pool.cleaner[key].lock);
 
-    if (!qlog_thread_pool.cleaner[key].queue.items) {
+    if (qlog_thread_pool.cleaner[key].queue.current_items == 0) {
       qlog_thread_pool_cleaner_await_work(key);
     }
 
-    assert(qlog_thread_pool.cleaner[key].queue.items);
+    assert(qlog_thread_pool.cleaner[key].queue.current_items);
 
-    qlog_clean_item_t *qlog_cleaner = qlog_thread_pool.cleaner[key].queue.items;
+    qlog_backlog_handler(qlog_thread_pool.cleaner[key].queue.items->qlog);
 
-    while (qlog_cleaner) {
-      qlog_backlog_handler(qlog_cleaner->qlog);
-      qlog_cleaner = qlog_cleaner->next;
+    assert(qlog_thread_pool.cleaner[key].queue.current_items != 0);
+
+    qlog_thread_pool.cleaner[key].queue.current_items -= 1;
+
+    qlog_clean_item_t *qlog_clean_del =
+        qlog_thread_pool.cleaner[key].queue.items;
+
+    qlog_thread_pool.cleaner[key].queue.items =
+        qlog_thread_pool.cleaner[key].queue.items->next;
+
+    free(qlog_clean_del);
+
+    if (qlog_thread_pool.cleaner[key].queue.current_items == 0) {
+      qlog_thread_pool.cleaner[key].queue.items = NULL;
+      qlog_thread_pool.cleaner[key].queue.last = NULL;
     }
-
-    qlog_cleaner = qlog_thread_pool.cleaner[key].queue.items;
-
-    while (qlog_cleaner) {
-      qlog_clean_item_t *qlog_clean_del = qlog_cleaner;
-      qlog_cleaner = qlog_cleaner->next;
-      free(qlog_clean_del);
-    }
-
-    qlog_thread_pool.cleaner[key].queue.items = NULL;
-    qlog_thread_pool.cleaner[key].queue.last = NULL;
 
     pthread_mutex_unlock(&qlog_thread_pool.cleaner[key].lock);
   }
@@ -182,6 +183,7 @@ qlog_clean_item_t *qlog_clean_item_init(qlog_t *qlog) {
   assert(qlog_clean_item);
 
   qlog_clean_item->qlog = qlog;
+  assert(&qlog->backlog);
   return qlog_clean_item;
 }
 
@@ -192,17 +194,20 @@ static void qlog_clean_append(size_t key, qlog_t *qlog) {
   assert(qlog_clean_item);
 
   if (!qlog_thread_pool.cleaner[key].queue.items) {
+    assert(!qlog_thread_pool.cleaner[key].queue.last);
     qlog_thread_pool.cleaner[key].queue.items = qlog_clean_item;
     qlog_thread_pool.cleaner[key].queue.last = qlog_clean_item;
   } else {
+    assert(qlog_thread_pool.cleaner[key].queue.last);
     qlog_thread_pool.cleaner[key].queue.last->next = qlog_clean_item;
     qlog_thread_pool.cleaner[key].queue.last = qlog_clean_item;
   }
+
+  qlog_thread_pool.cleaner[key].queue.current_items += 1;
 }
 
 void qlog_clean_try_send_async(qlog_t *qlog) {
   assert(qlog);
-  return;
 
   size_t key = qlog->id % IMPORTER_FUNNEL;
   assert(key < IMPORTER_FUNNEL);

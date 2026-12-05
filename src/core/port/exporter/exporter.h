@@ -12,7 +12,7 @@
  * TODO: Fix this description
  * */
 
-void exporter_process();
+void exporter_process(qlog_t *qlog);
 export_t *exporter_init(int exporter_memfd, int exporter_migrate_memfd);
 void exporter_await_quack_start();
 

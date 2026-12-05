@@ -22,6 +22,8 @@ int shared_export_space = -1;
 block_buffer_global_t *block_buffer_global_queues = NULL;
 int global_queues_shared_fd = -1;
 
+atomic_size_t work_order_id = 1;
+
 int temp_migrate_memfd;
 exporter_migrate_t *exporter_migrate_watcher;
 bootarg_wrapper_t qcpy_bootarg_wrapper;
@@ -125,7 +127,9 @@ void dock_run_boot() {
 
 void dock_create_random_id(block_t *block) {
   getrandom(&block->qubit_bitmask, sizeof(size_t), 0);
-  assert(block->qubit_bitmask);
+  size_t work_order_current =
+      atomic_fetch_add_explicit(&work_order_id, 1, memory_order_release);
+  block->qubit_bitmask = work_order_current;
 }
 
 void dock_get_qc_print(reg_t flush_reg) {
@@ -194,6 +198,16 @@ void dock_add_new(bitmask_t qubit_bitmask, bitmask_t controlled_bitmask,
   block.type = BLOCK_QLOG_ENTRY;
 
   block_enqueue(block_buffer_global_queues, &block);
+}
+
+void dock_add_arr(void *blocks, size_t size) {
+  block_t *_blocks = (block_t *)blocks;
+
+  assert(_blocks);
+
+  for (size_t i = 0; i < size; ++i) {
+    dock_add(&_blocks[i]);
+  }
 }
 
 static void dock_run_setup_qcpy_core_bootargs(char *args[]) {

@@ -21,7 +21,6 @@ typedef struct qlog_graph_s {
   uint64_t total_nodes_removed;
   qlog_node_t **nodes;
   qlog_node_t **nodes_last;
-  qlog_node_t **node_checkpoint;
   qubit_t size;
   bool checkpointed;
 } qlog_graph_t;

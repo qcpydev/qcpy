@@ -13,15 +13,16 @@ qlog_t *qlog_init(qubit_t qubits, reg_t reg) {
 
   QCPY_ASSERT(qlog, QCPY_ERROR_QLOG, qlog, QLOG_NULL);
 
-  memset(qlog, 0, sizeof(qlog_t));
-
   qlog->qubit_count = qubits;
+
   qlog->graph = qlog_graph_init(qubits);
+  assert(qlog->graph);
+
+  // qlog_print_init(&qlog->printer, qubits);
+
   qlog->id = reg;
 
   pthread_mutex_init(&qlog->backlog.lock, NULL);
-
-  qlog_print_init(&qlog->printer, qubits);
 
   return qlog;
 }
@@ -47,9 +48,9 @@ void qlog_append(qlog_t *qlog, block_t *block) {
   assert(qlog);
   assert(block->type == BLOCK_QLOG_ENTRY);
 
-  qlog_entry_t *qlog_entry = qlog_entry_init(qlog->entry_count, block);
+  // qlog_entry_t *qlog_entry = qlog_entry_init(qlog->entry_count, block);
 
-  qlog->last_entry = qlog_entry;
+  // qlog->last_entry = qlog_entry;
   qlog->qubits_used |= block->qubit_bitmask;
 
   qlog_add_to_backlog(qlog, block);
@@ -58,7 +59,6 @@ void qlog_append(qlog_t *qlog, block_t *block) {
 void qlog_flush_handler(qlog_t *qlog, bitmask_t work_id) {
   assert(qlog);
 
-  // qlog_backlog_handler(qlog);
   exporter_signal_item_append(qlog, work_id);
 }
 
@@ -107,15 +107,14 @@ qlog_t *qlog_combine(qlog_t *qlog, qlog_t *to_add) {
 
 void qlog_print_handler(qlog_t *qlog) {
   assert(qlog);
-  qlog_printer(&qlog->printer);
+  // qlog_printer(&qlog->printer);
 }
 
 static qlog_backlog_item_t *qlog_backlog_item_init(block_t *block) {
   qlog_backlog_item_t *backlog_item =
-      (qlog_backlog_item_t *)malloc(sizeof(qlog_backlog_item_t));
+      (qlog_backlog_item_t *)calloc(1, sizeof(qlog_backlog_item_t));
 
   assert(backlog_item);
-  memset(backlog_item, 0, sizeof(qlog_backlog_item_t));
 
   backlog_item->block = *block;
   return backlog_item;
@@ -127,12 +126,12 @@ void qlog_add_to_backlog(qlog_t *qlog, block_t *block) {
   assert(backlog_item);
 
   bool not_on_cleaner = false;
-
   pthread_mutex_lock(&qlog->backlog.lock);
 
-  not_on_cleaner = !qlog->backlog.items;
+  bool empty = qlog->backlog.count == 0;
 
-  if (not_on_cleaner) {
+  if (empty) {
+    assert(!qlog->backlog.items && !qlog->backlog.last);
     qlog->backlog.items = backlog_item;
     qlog->backlog.last = backlog_item;
   } else {
@@ -141,10 +140,16 @@ void qlog_add_to_backlog(qlog_t *qlog, block_t *block) {
   }
 
   ++(qlog->entry_count);
+  ++(qlog->backlog.count);
+
+  backlog_item->block = *block;
+  assert(qlog->backlog.count > 0 && qlog->backlog.items && qlog->backlog.last);
 
   pthread_mutex_unlock(&qlog->backlog.lock);
 
-  qlog_clean_try_send_async(qlog);
+  if (empty) {
+    qlog_clean_try_send_async(qlog);
+  }
 }
 
 void qlog_backlog_item_delete(qlog_backlog_item_t *backlog_item) {
@@ -152,32 +157,51 @@ void qlog_backlog_item_delete(qlog_backlog_item_t *backlog_item) {
   free(backlog_item);
 }
 
-void qlog_backlog_handler(qlog_t *qlog) {
-  assert(qlog);
-
-  pthread_mutex_lock(&qlog->backlog.lock);
-
+void qlog_backlog_handler_int(qlog_t *qlog) {
   qlog_backlog_item_t *backlog_item = qlog->backlog.items;
+  size_t *items_in_backlog = &qlog->backlog.count;
 
-  while (backlog_item) {
+  if (*items_in_backlog == 0) {
+    assert(!qlog->backlog.items && !qlog->backlog.last);
+    return;
+  }
+
+  qlog_backlog_item_t *temp = NULL;
+  qlog_entry_t *qlog_entry = NULL;
+
+  while (*items_in_backlog > 0) {
     block_t block = backlog_item->block;
-    qlog_entry_t *qlog_entry = qlog_entry_init(qlog->entry_count, &block);
+    qlog_entry = qlog_entry_init(qlog->entry_count, &block);
 
     qlog_graph_append(qlog->graph, qlog_entry);
 
     qlog_print_append(&qlog->printer, block.qubit_bitmask, block.target_bitmask,
                       block.gate);
+    *items_in_backlog -= 1;
 
-    // printf("qlog: qlog->size: %p %lu\n", qlog, qlog->entry_count);
-
-    qlog_backlog_item_t *temp = backlog_item;
+    temp = backlog_item;
     backlog_item = backlog_item->next;
 
     qlog_backlog_item_delete(temp);
   }
 
+  qlog->last_entry = qlog_entry;
+
+  assert(*items_in_backlog == 0);
+
   qlog->backlog.items = NULL;
   qlog->backlog.last = NULL;
+}
+
+void qlog_backlog_handler(qlog_t *qlog) {
+  assert(qlog);
+
+  pthread_mutex_lock(&qlog->backlog.lock);
+  qlog_backlog_handler_int(qlog);
+
+  if (qlog->entry_count >= (QUBIT_MAX_SIZE * QUBIT_MAX_SIZE)) {
+    qlog_flush_handler(qlog, 1090);
+  }
 
   pthread_mutex_unlock(&qlog->backlog.lock);
 }

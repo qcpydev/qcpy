@@ -106,7 +106,13 @@ static bool exporter_migrate_single_work(qlog_node_t **qlog_nodes,
       assert(qlog_nodes[i]->qlog_entry);
       exporter_migrate_enqueue_single(exporter_migrate,
                                       qlog_nodes[i]->qlog_entry, i);
+      qlog_node_t *node = qlog_nodes[i];
+      qlog_entry_t *entry = qlog_nodes[i]->qlog_entry;
+
       qlog_nodes[i] = qlog_nodes[i]->next;
+
+      free(node);
+      free(entry);
     }
   }
   return single_work;

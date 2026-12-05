@@ -1,14 +1,14 @@
 from typing import List
 import ctypes
 from typing import List
-from .port_entry import Block, Block_Type, IMPORT_MAX_SIZE
-from collections import defaultdict
-from functools import lru_cache
+from .port_entry import Block
+import numpy as np
 
 QUBIT_MAX_SIZE = 64
 BLOCK_BYTE_SIZE = 64
-QUBIT_BITS_NEEDED = 6
+QUBIT_BITS_NEEDED = 64
 
+BLOCK_BUFFER_SIZE = 64
 
 class Connect:
     def __init__(
@@ -52,7 +52,8 @@ class Connect:
 
         self.qcpy_connect.qcpy_boot_connect(c_array)
 
-        self.qcpy_connect.dock_add.argtypes = [ctypes.POINTER(Block)]
+        self.qcpy_connect.dock_add_arr.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+
         self.qcpy_connect.dock_get_qc_state.argtypes = [ctypes.c_size_t]
 
         self.qcpy_connect.dock_get_qc_print.argtypes = [ctypes.c_size_t]
@@ -61,20 +62,13 @@ class Connect:
         self.qcpy_connect.dock_create_qc.argtypes = [ctypes.c_uint8]
         self.qcpy_connect.dock_create_qc.restype = ctypes.c_size_t
 
-        self.qcpy_connect.dock_add_new.argtypes = [
-            ctypes.c_size_t,
-            ctypes.c_size_t,
-            ctypes.c_size_t,
-            ctypes.c_size_t,
-            ctypes.c_size_t,
-            ctypes.c_size_t,
-            ctypes.c_size_t,
-            ctypes.c_uint8,
-            ctypes.c_uint8,
-            ctypes.c_uint8,
-            ctypes.c_uint8,
-            ctypes.c_uint8,
-        ]
+        self.counter = 0
+
+        self.new_block_buffer = np.zeros(BLOCK_BUFFER_SIZE * ctypes.sizeof(Block), dtype=np.dtype(np.uint8))
+
+        self.access_buffer = (Block * BLOCK_BUFFER_SIZE).from_buffer(self.new_block_buffer)
+        self.pointer_to_block_buffer = ctypes.addressof(self.access_buffer)
+        self.access_block_buffer_list = tuple(self.access_buffer)
 
         assert (
             ctypes.sizeof(Block) == BLOCK_BYTE_SIZE
@@ -149,6 +143,11 @@ class Connect:
 
         return True
 
+    def __flush_block_entries__(self):
+            self.qcpy_connect.dock_add_arr(self.pointer_to_block_buffer, self.counter)
+            self.counter = 0
+
+
     def add_qg_entry(
         self,
         reg: int,
@@ -169,69 +168,37 @@ class Connect:
         ):
             return
 
-        controlled_bitmask = 0
-        controlled_bitpack = 0
-        target_bitmask = 0
-        target_bitpack = 0
-        param_bitpack = 0
 
-        qubit_bitmask = self.__create_qubit_bitmask__(qubits)
+        index = self.counter
 
-        if controlled_qubits:
-            controlled_bitmask = self.__create_qubit_bitmask__(controlled_qubits)
-            controlled_bitpack = self.__create_qubit_bitpack__(controlled_qubits)
+        block = self.access_block_buffer_list[index]
 
-        if target_qubits:
-            target_bitmask = self.__create_qubit_bitmask__(target_qubits)
-            target_bitpack = self.__create_qubit_bitpack__(target_qubits)
-
-        """
-        new_block = Block()
-
-        new_block.qubit_bitmask = self.__create_qubit_bitmask__(qubits)
+        block.qubit_bitmask = self.__create_qubit_bitmask__(qubits)
 
         if controlled_qubits:
-            new_block.controlled_bitmask = self.__create_qubit_bitmask__(
-                controlled_qubits
-            )
-            new_block.controlled_bitpack = self.__create_qubit_bitpack__(
-                controlled_qubits
-            )
+            block.controlled_bitmask = self.__create_qubit_bitmask__(controlled_qubits)
+            block.controlled_bitpack = self.__create_qubit_bitpack__(controlled_qubits)
 
         if target_qubits:
-            new_block.target_bitmask = self.__create_qubit_bitmask__(target_qubits)
-            new_block.target_bitpack = self.__create_qubit_bitpack__(target_qubits)
+            block.target_bitmask = self.__create_qubit_bitmask__(target_qubits)
+            self.new_block_buffer[self.counter].target_bitpack = self.__create_qubit_bitpack__(target_qubits)
 
-        # whelp...shit this is hitting performance, fuck it lets just hit this in a int maybe
-        # new_block.param_bitpack = self.__create_qubit_bitpack__([int(theta), int(phi), int(lmbda)])
+        block.param_bitpack = 0
+        block.reg = reg
+        block.gate = gate
+        block.qubits = len(qubits)
+        block.size = size
+        block.controlled_count = len(controlled_qubits)
+        block.target_count = len(target_qubits)
+        block.type = 0
+        block.inverted = False
+        block.big_endian = False
+        block.used = False
 
-        new_block.param_bitpack = 0
-        new_block.reg = reg
-        new_block.gate = gate
-        new_block.qubits = len(qubits)
-        new_block.size = size
-        new_block.controlled_count = len(controlled_qubits)
-        new_block.target_count = len(target_qubits)
-        new_block.type = 0
-        new_block.inverted = False
-        new_block.big_endian = False
-        new_block.used = False
-        """
+        self.counter = index + 1
 
-        self.qcpy_connect.dock_add_new(
-            qubit_bitmask,
-            controlled_bitmask,
-            target_bitmask,
-            controlled_bitpack,
-            target_bitpack,
-            param_bitpack,
-            reg,
-            gate,
-            len(qubits),
-            size,
-            len(controlled_qubits),
-            len(target_qubits),
-        )
+        if (self.counter == (BLOCK_BUFFER_SIZE)):
+            self.__flush_block_entries__()
 
     def add_quantum_circuit(self, qubits: int) -> int:
         temp_count = self.qcpy_connect.dock_create_qc(qubits)
@@ -240,6 +207,7 @@ class Connect:
         return temp_count
 
     def get_quantum_circuit_state(self, reg: int, is_print: bool = False) -> None:
+        self.__flush_block_entries__()
         self.qcpy_connect.dock_get_qc_state(reg)
 
     def print_quantum_circuit_state(self, reg: int, qubits: int) -> str:

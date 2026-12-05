@@ -17,27 +17,10 @@ qlog_graph_t *qlog_graph_init(qubit_t size) {
 
   assert(qlog_graph->nodes);
 
-  qlog_graph->node_checkpoint =
-      (qlog_node_t **)calloc(1, sizeof(qlog_node_t *) * size);
-
   qlog_graph->nodes_last =
       (qlog_node_t **)calloc(1, sizeof(qlog_node_t *) * size);
 
-  for (uint16_t i = 0; i < size; ++i) {
-    qlog_graph->nodes[i] = 0;
-    qlog_graph->node_checkpoint[i] = 0;
-    qlog_graph->nodes_last[i] = 0;
-  }
-
   return qlog_graph;
-}
-
-void qlog_graph_update_checkpoint(qlog_graph_t *qlog_graph) {
-  assert(qlog_graph);
-  qlog_graph->checkpointed = true;
-  for (uint64_t i = 0; i < qlog_graph->size; ++i) {
-    qlog_graph->node_checkpoint[i] = qlog_graph->nodes_last[i];
-  }
 }
 
 void qlog_graph_append(qlog_graph_t *qlog_graph, qlog_entry_t *qlog_entry) {
@@ -84,12 +67,7 @@ void qlog_graph_append(qlog_graph_t *qlog_graph, qlog_entry_t *qlog_entry) {
   ++qlog_graph->node_count;
   ++qlog_graph->total_node_count;
 
-  if (qlog_graph->node_count % IMPORT_MAX_SIZE == 0 &&
-      qlog_graph->node_count > 0) {
-    if (qlog_optimize(qlog_graph, false)) {
-      // coming back to this later for sake of headache...
-      // qlog_graph_update_checkpoint(qlog_graph);
-    }
+  if (qlog_optimize(qlog_graph, false)) {
   }
 }
 

@@ -19,8 +19,11 @@ void *port_export(void *not_used) {
       pthread_cond_wait(&exporter_signal.cond, &exporter_signal.lock);
     }
 
-    exporter_process();
+    bitmask_t work_id = 0;
+    qlog_t *qlog = exporter_signal_item_dequeue(&work_id);
     pthread_mutex_unlock(&exporter_signal.lock);
+
+    exporter_process(qlog);
   }
 
   return not_used;

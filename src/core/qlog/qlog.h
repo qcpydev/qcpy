@@ -23,13 +23,13 @@ struct qlog_backlog_item_t {
 };
 
 typedef struct qlog_backlog_s {
+  pthread_mutex_t lock;
+  size_t count;
   qlog_backlog_item_t *items;
   qlog_backlog_item_t *last;
-  pthread_mutex_t lock;
 } qlog_backlog_t;
 
 typedef struct qlog_t {
-  pthread_mutex_t lock;     // lock for exporting and importing
   qlog_print_t printer;     // used to print to console
   qlog_backlog_t backlog;   // for qlog cleaner to handle
   size_t entry_count;       // number of entries in qlog
@@ -65,5 +65,6 @@ void qlog_print_handler(qlog_t *qlog);
 void qlog_backlog_item_delete(qlog_backlog_item_t *backlog_item);
 void qlog_add_to_backlog(qlog_t *qlog, block_t *block);
 void qlog_backlog_handler(qlog_t *qlog);
+void qlog_backlog_handler_int(qlog_t *qlog);
 
 #endif

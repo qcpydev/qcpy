@@ -35,31 +35,28 @@ export_t *exporter_init(int exporter_memfd, int exporter_migrate_memfd) {
   return exporter;
 }
 
-void exporter_process() {
-  bitmask_t work_id = 0;
-  qlog_t *qlog = exporter_signal_item_dequeue(&work_id);
-  assert(qlog && work_id);
+void exporter_process(qlog_t *qlog) {
+  assert(qlog);
+
   pthread_mutex_lock(&qlog->backlog.lock);
 
-  printf("hello from exporter! %p, %lu\n", qlog, qlog->graph->node_count);
+  qlog_backlog_handler_int(qlog);
+
+  // printf("hello from exporter! %p, %lu\n", qlog, qlog->graph->node_count);
 
   qlog_graph_t *qlog_graph = qlog->graph;
   assert(qlog_graph);
-
-  qlog_node_t *qlog_graph_walk[qlog_graph->size];
-
-  memcpy(&qlog_graph_walk, qlog_graph->nodes,
-         sizeof(qlog_node_t *) * qlog_graph->size);
 
   exporter_migrate->qubits_used = qlog->qubits_used;
   exporter_migrate->last_entry_id = qlog->last_entry->entry_id;
   exporter_migrate->qlog_id = qlog->id;
 
-  exporter_migrate_fill_queue(qlog_graph_walk, qlog_graph->size);
+  exporter_migrate_fill_queue(qlog_graph->nodes, qlog_graph->size);
 
-  // TODO: have it so we keep a new checkpoint of what has been flushed over to
-  // quack to stop sending over the same information.
-  // qlog_handle_flush_aftermath(qlog);
+  memset(qlog_graph->nodes, 0, sizeof(qlog_node_t *) * qlog_graph->size);
+  memset(qlog_graph->nodes_last, 0, sizeof(qlog_node_t *) * qlog_graph->size);
+  qlog_graph->node_count = 0;
+
   pthread_mutex_unlock(&qlog->backlog.lock);
 }
 

@@ -27,16 +27,6 @@ static qlog_node_t **qlog_expand_get_node_arr(qlog_graph_t *qlog_graph) {
 
   qlog_node_t **qlog_node_arr = qlog_graph->nodes;
 
-  if (qlog_graph->checkpointed) {
-    qlog_node_arr = qlog_graph->node_checkpoint;
-
-    for (uint16_t i = 0; i < qlog_graph->size; ++i) {
-      if (qlog_node_arr[i] && qlog_node_arr[i]->next) {
-        qlog_node_arr[i] = qlog_node_arr[i]->next;
-      }
-    }
-  }
-
   assert(qlog_node_arr);
   return qlog_node_arr;
 }
