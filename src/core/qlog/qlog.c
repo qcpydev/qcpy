@@ -183,6 +183,7 @@ void qlog_backlog_handler_int(qlog_t *qlog) {
     backlog_item = backlog_item->next;
 
     qlog_backlog_item_delete(temp);
+    printf("qlog: %p, qlog_count: %lu\n", qlog, qlog->entry_count);
   }
 
   qlog->last_entry = qlog_entry;

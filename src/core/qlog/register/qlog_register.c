@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+qlog_register_pool_t qlog_register_pool;
+
 qlog_register_buf_t *qlog_register_buf_init(qlog_register_buf_t **qlog_buffer,
                                             qubit_t qubits, reg_t id) {
   qlog_register_buf_t *new_qlog_buffer;
@@ -100,4 +102,17 @@ void qlog_register_handle_input(qlog_register_buf_t **register_finder,
     assert(0);
     break;
   }
+}
+
+static void qlog_register_cache_init(size_t idx) {
+  assert(idx < IMPORTER_FUNNEL);
+  for (size_t i = 0; i < idx; ++i) {
+  }
+}
+
+void qlog_register_pool_init() {}
+
+qlog_register_buf_t *qlog_register_pool_find(reg_t reg) {
+  assert(reg);
+  return NULL;
 }

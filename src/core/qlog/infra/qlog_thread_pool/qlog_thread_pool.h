@@ -61,7 +61,6 @@ void qlog_clean_send_async(qlog_t *qlog);
 typedef struct qlog_thread_pool_s {
   qlog_worker_t workers[IMPORTER_FUNNEL];
   qlog_bg_cleaner_t cleaner[IMPORTER_FUNNEL];
-  qlog_register_buf_t *registers[IMPORTER_FUNNEL];
   pthread_t admin;
 } qlog_thread_pool_t;
 
