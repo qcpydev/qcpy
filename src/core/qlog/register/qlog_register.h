@@ -31,7 +31,7 @@ typedef struct qlog_register_buf_list_s {
   size_t count;
 } qlog_register_buf_list_t;
 
-#define QLOG_REG_N_WAY_ASSOC 2
+#define QLOG_REG_N_WAY_ASSOC 8
 
 typedef struct qlog_register_lru_item_t qlog_register_lru_item_t;
 struct qlog_register_lru_item_t {
