@@ -27,8 +27,6 @@ static void qlog_thread_pool_worker_dequeue_await(block_t *block,
 void *qlog_thread_pool_worker(void *thread_index) {
   uint64_t key = (uint64_t)thread_index;
 
-  qlog_register_buf_t *register_finder = qlog_thread_pool.registers[key];
-
   pthread_t tid = pthread_self();
 
   block_buffer_queue_id_t queue_id =
@@ -48,8 +46,7 @@ void *qlog_thread_pool_worker(void *thread_index) {
       qlog_thread_pool_worker_dequeue_await(&block, key);
     }
 
-    qlog_register_handle_input(&register_finder,
-                               &qlog_thread_pool.registers[key], &block);
+    qlog_register_handle_input(key, &block);
 
     ++qlog_thread_pool.workers[key].items_processed;
   }
@@ -70,16 +67,12 @@ void qlog_thread_join(uint64_t idx) {
   pthread_join(qlog_thread_pool.cleaner[idx].thread, NULL);
 }
 
-qlog_t *qlog_thread_pool_get_qlog(uint32_t reg) {
+qlog_t *qlog_thread_pool_get_qlog(reg_t reg) {
   uint64_t key = reg % IMPORTER_FUNNEL;
-  assert(qlog_thread_pool.registers[key]);
+  qlog_register_buf_t *qlog_reg_buf = qlog_register_pool_find(key, reg);
+  assert(qlog_reg_buf);
 
-  qlog_register_buf_t *qlog_reg_buffer =
-      qlog_register_buf_find(&qlog_thread_pool.registers[key], reg);
-
-  assert(qlog_reg_buffer);
-
-  return qlog_reg_buffer->qlog;
+  return qlog_reg_buf->qlog;
 }
 
 static void *qlog_thread_pool_admin() {

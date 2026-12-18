@@ -16,6 +16,7 @@
  */
 
 void boot_core_init() {
+  qlog_register_pool_init();
   qlog_infra_init();
   qlog_infra_await_finish();
 }
