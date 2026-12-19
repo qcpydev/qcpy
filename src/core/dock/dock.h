@@ -22,6 +22,9 @@
  */
 
 void dock_add(block_t *block);
+void dock_add_batch(reg_t reg, qubit_t size, const uint8_t *gates,
+                    const bitmask_t *masks, const bitmask_t *ctrl,
+                    const bitmask_t *tgt, const double *params, size_t n);
 void dock_run_boot();
 
 void dock_setup_global_shared_mem();

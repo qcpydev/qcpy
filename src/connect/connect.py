@@ -1,14 +1,13 @@
 from typing import List
+import atexit
 import ctypes
-from typing import List
+import weakref
 from .port_entry import Block
-import numpy as np
 
 QUBIT_MAX_SIZE = 64
 BLOCK_BYTE_SIZE = 64
 QUBIT_BITS_NEEDED = 64
 
-BLOCK_BUFFER_SIZE = 64
 
 class Connect:
     def __init__(
@@ -52,7 +51,20 @@ class Connect:
 
         self.qcpy_connect.qcpy_boot_connect(c_array)
 
-        self.qcpy_connect.dock_add_arr.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        add_batch = self.qcpy_connect.dock_add_batch
+        add_batch.argtypes = [
+            ctypes.c_size_t,  # reg
+            ctypes.c_uint8,  # size (qubits in circuit)
+            ctypes.c_void_p,  # gates   (uint8[n])
+            ctypes.c_void_p,  # masks   (uint64[n])
+            ctypes.c_void_p,  # ctrl    (uint64[n])
+            ctypes.c_void_p,  # tgt     (uint64[n])
+            ctypes.c_void_p,  # params  (double[3 * n])
+            ctypes.c_size_t,  # n
+        ]
+
+        add_batch.restype = None
+        self.__add_batch = add_batch
 
         self.qcpy_connect.dock_get_qc_state.argtypes = [ctypes.c_size_t]
 
@@ -62,13 +74,9 @@ class Connect:
         self.qcpy_connect.dock_create_qc.argtypes = [ctypes.c_uint8]
         self.qcpy_connect.dock_create_qc.restype = ctypes.c_size_t
 
-        self.counter = 0
-
-        self.new_block_buffer = np.zeros(BLOCK_BUFFER_SIZE * ctypes.sizeof(Block), dtype=np.dtype(np.uint8))
-
-        self.access_buffer = (Block * BLOCK_BUFFER_SIZE).from_buffer(self.new_block_buffer)
-        self.pointer_to_block_buffer = ctypes.addressof(self.access_buffer)
-        self.access_block_buffer_list = tuple(self.access_buffer)
+        # circuits with pending batched gates, flushed at interpreter exit
+        self.__live_circuits = weakref.WeakSet()
+        atexit.register(self.flush_all)
 
         assert (
             ctypes.sizeof(Block) == BLOCK_BYTE_SIZE
@@ -131,68 +139,16 @@ class Connect:
 
         return res
 
-    def __validate_control_target_qubits__(
-        self, control_list: List[int], target_list: List[int]
-    ) -> bool:
-        control_set = set(control_list)
-        target_set = set(target_list)
+    def track(self, circuit) -> None:
+        self.__live_circuits.add(circuit)
 
-        for control in control_set:
-            if control in target_set:
-                return False
+    def flush_all(self) -> None:
+        for circuit in list(self.__live_circuits):
+            circuit._flush()
 
-        return True
-
-    def __flush_block_entries__(self):
-            self.qcpy_connect.dock_add_arr(self.pointer_to_block_buffer, self.counter)
-            self.counter = 0
-
-
-    def add_qg_entry(
-        self,
-        reg: int,
-        qubits: List[int],
-        gate: int,
-        size: int,
-        controlled_qubits: List[int] = [],
-        target_qubits: List[int] = [],
-        theta: float = 0,
-        phi: float = 0,
-        lmbda: float = 0,
-    ) -> None:
-
-        assert reg != 0
-
-        index = self.counter
-
-        block = self.access_block_buffer_list[index]
-
-        block.qubit_bitmask = self.__create_qubit_bitmask__(qubits)
-
-        if controlled_qubits:
-            block.controlled_bitmask = self.__create_qubit_bitmask__(controlled_qubits)
-            block.controlled_bitpack = self.__create_qubit_bitpack__(controlled_qubits)
-
-        if target_qubits:
-            block.target_bitmask = self.__create_qubit_bitmask__(target_qubits)
-            self.new_block_buffer[self.counter].target_bitpack = self.__create_qubit_bitpack__(target_qubits)
-
-        block.param_bitpack = 0
-        block.reg = reg
-        block.gate = gate
-        block.qubits = len(qubits)
-        block.size = size
-        block.controlled_count = len(controlled_qubits)
-        block.target_count = len(target_qubits)
-        block.type = 0
-        block.inverted = False
-        block.big_endian = False
-        block.used = False
-
-        self.counter = index + 1
-
-        if (self.counter == (BLOCK_BUFFER_SIZE)):
-            self.__flush_block_entries__()
+    def add_batch(self, reg: int, size: int, ptrs: tuple, count: int) -> None:
+        gates, masks, ctrl, tgt, params = ptrs
+        self.__add_batch(reg, size, gates, masks, ctrl, tgt, params, count)
 
     def add_quantum_circuit(self, qubits: int) -> int:
         temp_count = self.qcpy_connect.dock_create_qc(qubits)
@@ -201,7 +157,7 @@ class Connect:
         return temp_count
 
     def get_quantum_circuit_state(self, reg: int, is_print: bool = False) -> None:
-        self.__flush_block_entries__()
+        # the circuit flushes its own pending batch before calling this
         self.qcpy_connect.dock_get_qc_state(reg)
 
     def print_quantum_circuit_state(self, reg: int, qubits: int) -> str:

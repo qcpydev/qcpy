@@ -175,31 +175,6 @@ void dock_add(block_t *block) {
   block_enqueue(block_buffer_global_queues, block);
 }
 
-// Keeping here just in case, need to do more testing with this to avoid ctypes
-// python alloc
-void dock_add_new(bitmask_t qubit_bitmask, bitmask_t controlled_bitmask,
-                  bitmask_t target_bitmask, bitpack_t controlled_bitpack,
-                  bitpack_t target_bitpack, size_t param_bitpack, reg_t reg,
-                  gate_t gate, qubit_t qubits, qubit_t size,
-                  qubit_t controlled_count, qubit_t target_count) {
-
-  block_t block = {
-      .reg = reg,
-      .qubit_bitmask = qubit_bitmask,
-      .controlled_bitmask = controlled_bitmask,
-      .target_bitmask = target_bitmask,
-      .controlled_bitpack = controlled_bitpack,
-      .target_bitpack = target_bitpack,
-      .size = size,
-      .controlled_count = controlled_count,
-      .target_count = target_count,
-  };
-
-  block.type = BLOCK_QLOG_ENTRY;
-
-  block_enqueue(block_buffer_global_queues, &block);
-}
-
 void dock_add_arr(void *blocks, size_t size) {
   block_t *_blocks = (block_t *)blocks;
 
@@ -207,6 +182,66 @@ void dock_add_arr(void *blocks, size_t size) {
 
   for (size_t i = 0; i < size; ++i) {
     dock_add(&_blocks[i]);
+  }
+}
+
+static const bool dock_gate_has_ctrl_tgt[GATE_MAX] = {
+    [GATE_CX] = true,  [GATE_CH] = true,  [GATE_CY] = true,
+    [GATE_CZ] = true,  [GATE_CRX] = true, [GATE_CRY] = true,
+    [GATE_CRZ] = true, [GATE_CSX] = true, [GATE_CSXDG] = true,
+    [GATE_CR1] = true, [GATE_CCX] = true, [GATE_RCCX] = true,
+};
+
+static inline bitpack_t dock_pack_mask(bitmask_t mask) {
+  bitpack_t packed = 0;
+  unsigned slot = 0;
+
+  while (mask) {
+    packed |= (bitpack_t)__builtin_ctzll(mask) << (slot * BITPACK_RANGE);
+    mask &= mask - 1;
+    ++slot;
+  }
+
+  return packed;
+}
+
+void dock_add_batch(reg_t reg, qubit_t size, const qubit_t *gates,
+                    const bitmask_t *masks, const bitmask_t *ctrl,
+                    const bitmask_t *tgt, const double *params,
+                    size_t num_gates) {
+  assert(reg != 0 && gates && masks && ctrl && tgt && params);
+  (void)params;
+
+  block_t block = {0};
+  block.reg = reg;
+  block.size = size;
+  block.type = BLOCK_QLOG_ENTRY;
+
+  for (size_t i = 0; i < num_gates; ++i) {
+    qubit_t gate = gates[i];
+    assert(gate < GATE_MAX && masks[i]);
+
+    block.gate = gate;
+    block.qubit_bitmask = masks[i];
+    block.qubits = __builtin_popcountll(masks[i]);
+
+    if (dock_gate_has_ctrl_tgt[gate]) {
+      block.controlled_bitmask = ctrl[i];
+      block.target_bitmask = tgt[i];
+      block.controlled_count = __builtin_popcountll(ctrl[i]);
+      block.target_count = __builtin_popcountll(tgt[i]);
+      block.controlled_bitpack = dock_pack_mask(ctrl[i]);
+      block.target_bitpack = dock_pack_mask(tgt[i]);
+    } else {
+      block.controlled_bitmask = 0;
+      block.target_bitmask = 0;
+      block.controlled_count = 0;
+      block.target_count = 0;
+      block.controlled_bitpack = 0;
+      block.target_bitpack = 0;
+    }
+
+    block_enqueue(block_buffer_global_queues, &block);
   }
 }
 

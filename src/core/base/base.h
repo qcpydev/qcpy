@@ -61,6 +61,10 @@ typedef enum {
 
 #define QUBIT_MAX_SIZE 64
 
+/* bitpacks store one qubit index per BITPACK_RANGE bits, lowest slot first */
+#define BITPACK_MAX 0x3F
+#define BITPACK_RANGE 6
+
 const char *base_get_gate_str(base_gate_e gate);
 const char *base_get_type_str(base_type_e type);
 

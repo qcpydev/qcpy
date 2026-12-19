@@ -2,8 +2,6 @@
 #include <base.h>
 #include <stdlib.h>
 
-#define BITPACK_MAX 0x3F
-#define BITPACK_RANGE 6
 
 const char *base_gate_strs[] = {
     [GATE_IDENTITY] = "IDENTITY",
