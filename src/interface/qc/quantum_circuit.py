@@ -116,7 +116,6 @@ class QuantumCircuit:
             gate=QuantumGates.IDENTITY,
             size=self.qubits,
         )
-        return
 
     def h(self, qubits_to_apply) -> None:
         """Use the hadamard gate on the quantum circuit.
@@ -129,7 +128,6 @@ class QuantumCircuit:
             gate=QuantumGates.HADAMARD,
             size=self.qubits,
         )
-        return
 
     def x(self, qubits_to_apply) -> None:
         """Use the Paulix gate on the quantum circuit.

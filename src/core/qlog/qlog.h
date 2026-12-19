@@ -30,15 +30,16 @@ typedef struct qlog_backlog_s {
 } qlog_backlog_t;
 
 typedef struct qlog_t {
-  qlog_print_t printer;     // used to print to console
-  qlog_backlog_t backlog;   // for qlog cleaner to handle
-  size_t entry_count;       // number of entries in qlog
-  bitmask_t qubits_used;    // bitmask of qubits used
-  qlog_entry_t *last_entry; // qlog last inserted item
-  qlog_graph_t *graph;      // quantum circuit layout
-  reg_t id;                 // id from the qlog_register
-  qubit_t qubit_count;      // number of qubits
-  bool was_dispatched;      // dispatched to be handled by quack
+  qlog_print_t printer;       // used to print to console
+  qlog_backlog_t backlog;     // for qlog cleaner to handle
+  size_t entry_count;         // number of entries in qlog
+  bitmask_t qubits_used;      // bitmask of qubits used
+  uint64_t last_entry_id;     // last inserted entry
+  size_t entries_since_flush; // Number of entries before flush
+  qlog_graph_t *graph;        // quantum circuit layout
+  reg_t id;                   // id from the qlog_register
+  qubit_t qubit_count;        // number of qubits
+  bool was_dispatched;        // dispatched to be handled by quack
 } qlog_t;
 
 typedef enum {

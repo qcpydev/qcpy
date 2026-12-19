@@ -18,7 +18,7 @@ qlog_t *qlog_init(qubit_t qubits, reg_t reg) {
   qlog->graph = qlog_graph_init(qubits);
   assert(qlog->graph);
 
-  // qlog_print_init(&qlog->printer, qubits);
+  qlog_print_init(&qlog->printer, qubits);
 
   qlog->id = reg;
 
@@ -48,9 +48,6 @@ void qlog_append(qlog_t *qlog, block_t *block) {
   assert(qlog);
   assert(block->type == BLOCK_QLOG_ENTRY);
 
-  // qlog_entry_t *qlog_entry = qlog_entry_init(qlog->entry_count, block);
-
-  // qlog->last_entry = qlog_entry;
   qlog->qubits_used |= block->qubit_bitmask;
 
   qlog_add_to_backlog(qlog, block);
@@ -96,7 +93,7 @@ qlog_t *qlog_combine(qlog_t *qlog, qlog_t *to_add) {
   }
 
   qlog->entry_count += to_add->entry_count;
-  qlog->last_entry = to_add->last_entry;
+  qlog->last_entry_id = to_add->last_entry_id;
 
   if (qlog->qubit_count < to_add->qubit_count) {
     qlog->qubit_count = to_add->qubit_count;
@@ -141,6 +138,7 @@ void qlog_add_to_backlog(qlog_t *qlog, block_t *block) {
 
   ++(qlog->entry_count);
   ++(qlog->backlog.count);
+  ++(qlog->last_entry_id);
 
   backlog_item->block = *block;
   assert(qlog->backlog.count > 0 && qlog->backlog.items && qlog->backlog.last);
@@ -173,7 +171,7 @@ void qlog_backlog_handler_int(qlog_t *qlog) {
     block_t block = backlog_item->block;
     qlog_entry = qlog_entry_init(qlog->entry_count, &block);
 
-    qlog_graph_append(qlog->graph, qlog_entry);
+    // qlog_graph_append(qlog->graph, qlog_entry);
 
     qlog_print_append(&qlog->printer, block.qubit_bitmask, block.target_bitmask,
                       block.gate);
@@ -186,7 +184,7 @@ void qlog_backlog_handler_int(qlog_t *qlog) {
     // printf("qlog: %p, qlog_count: %lu\n", qlog, qlog->entry_count);
   }
 
-  qlog->last_entry = qlog_entry;
+  qlog->last_entry_id = qlog->entry_count;
 
   assert(*items_in_backlog == 0);
 
@@ -199,10 +197,5 @@ void qlog_backlog_handler(qlog_t *qlog) {
 
   pthread_mutex_lock(&qlog->backlog.lock);
   qlog_backlog_handler_int(qlog);
-
-  if (qlog->entry_count >= (QUBIT_MAX_SIZE * QUBIT_MAX_SIZE)) {
-    qlog_flush_handler(qlog, 1090);
-  }
-
   pthread_mutex_unlock(&qlog->backlog.lock);
 }

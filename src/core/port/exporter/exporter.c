@@ -48,7 +48,7 @@ void exporter_process(qlog_t *qlog) {
   assert(qlog_graph);
 
   exporter_migrate->qubits_used = qlog->qubits_used;
-  exporter_migrate->last_entry_id = qlog->last_entry->entry_id;
+  exporter_migrate->last_entry_id = qlog->last_entry_id;
   exporter_migrate->qlog_id = qlog->id;
 
   exporter_migrate_fill_queue(qlog_graph->nodes, qlog_graph->size);
@@ -56,6 +56,7 @@ void exporter_process(qlog_t *qlog) {
   memset(qlog_graph->nodes, 0, sizeof(qlog_node_t *) * qlog_graph->size);
   memset(qlog_graph->nodes_last, 0, sizeof(qlog_node_t *) * qlog_graph->size);
   qlog_graph->node_count = 0;
+  qlog->last_entry_id = 0;
 
   pthread_mutex_unlock(&qlog->backlog.lock);
 }

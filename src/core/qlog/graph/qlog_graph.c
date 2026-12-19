@@ -89,7 +89,7 @@ static void qlog_graph_delete_node_int(qlog_node_t **qlog_node_point,
     qlog_node->next->prev = NULL;
     qlog_node_point[idx] = qlog_node->next;
   } else {
-    memset(&qlog_node_point[idx], 0, sizeof(qlog_node_t));
+    memset(qlog_node_point[idx], 0, sizeof(qlog_node_t));
     qlog_node_point[idx] = NULL;
   }
 

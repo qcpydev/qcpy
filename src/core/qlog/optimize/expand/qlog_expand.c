@@ -474,8 +474,8 @@ bool qlog_expand(qlog_graph_t *qlog_graph) {
       }
     }
 
-    j += 1;
     graph[j] = starting_ptr;
+    j += 1;
   }
 
   return did_expand;

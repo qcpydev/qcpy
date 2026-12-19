@@ -163,12 +163,6 @@ class Connect:
 
         assert reg != 0
 
-        if not self.__validate_control_target_qubits__(
-            controlled_qubits, target_qubits
-        ):
-            return
-
-
         index = self.counter
 
         block = self.access_block_buffer_list[index]

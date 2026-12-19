@@ -85,7 +85,7 @@ static void *qlog_thread_pool_admin() {
 
       if (head != atomic_load_explicit(&block_buffer_queue->tail,
                                        memory_order_acquire)) {
-        if (pthread_mutex_trylock(&qlog_thread_pool.workers[i].lock)) {
+        if (pthread_mutex_trylock(&qlog_thread_pool.workers[i].lock) == 0) {
           pthread_cond_signal(&qlog_thread_pool.workers[i].cond);
           pthread_mutex_unlock(&qlog_thread_pool.workers[i].lock);
         }
