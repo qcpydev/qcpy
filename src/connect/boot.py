@@ -1,3 +1,4 @@
+import importlib.machinery
 import os
 from .connect import Connect
 import sys
@@ -5,7 +6,7 @@ import sys
 FILE_PATH = os.path.dirname(os.path.realpath(__file__))
 BUILD_PATH = "/builder/build/"
 
-CONNECT_NAME = "lib/libqcpy_connect.so"
+CONNECT_NAME = "lib/qcpy_connect" + importlib.machinery.EXTENSION_SUFFIXES[0]
 CORE_NAME = "bin/qcpy_core"
 QUACK_NAME = "bin/quack_core"
 QUACK_GPU_NAME = "bin/quack_core_gpu"

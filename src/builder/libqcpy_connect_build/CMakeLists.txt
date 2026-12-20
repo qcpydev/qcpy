@@ -1,10 +1,7 @@
-add_library(qcpy_connect SHARED qcpy_connect.c)
+# qcpy_connect, the CPython extension module python imports. All of its code,
+# PyInit_qcpy_connect included, lives in core/dock/py_connect.
+Python3_add_library(qcpy_connect MODULE WITH_SOABI)
 
 target_link_libraries(qcpy_connect PRIVATE
-  qcpy_error
-  qcpy_base
-  block
-  qcpy_core_boot
-  port
-  dock
+  py_connect
 )

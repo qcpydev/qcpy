@@ -57,6 +57,10 @@ add_subdirectory(test_build)
 # Configure all builds
 # ========================================
 
+# qcpy_connect is a CPython extension module, build it against the interpreter
+# qcpy runs under: -DPython3_EXECUTABLE=... (the Makefile passes PYTHON)
+find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
+
 add_subdirectory(../core core)
 add_subdirectory(libqcpy_connect_build)
 add_subdirectory(core_build)

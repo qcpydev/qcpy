@@ -1,4 +1,6 @@
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <block.h>
 #include <complex.h>
 #include <fcntl.h>
@@ -17,14 +19,16 @@
  * Dock has the core goal of dispatching data for other processes to consume. It
  * also has the ability to signal another process to handle different tasks,
  * such as quack_core to do calculations on a quantum circuit.
- * There is a thread pool that live on the process. The main Python/ctypes
- * thread will enqueue the block onto a thread via an LL, in which the
+ * Python reaches dock through py_connect, the qcpy_connect extension module.
+ * Each quantum circuit logs its gates in its own dock logger, which hands
+ * them to dock_add_arr in order, one block_enqueue per block, onto the
+ * buffer queue qcpy_core reads for that reg.
  */
 
 void dock_add(block_t *block);
-void dock_add_batch(reg_t reg, qubit_t size, const uint8_t *gates,
-                    const bitmask_t *masks, const bitmask_t *ctrl,
-                    const bitmask_t *tgt, const double *params, size_t n);
+void dock_add_arr(block_t *blocks, size_t size);
+void dock_get_qc_state(reg_t flush_reg);
+void dock_get_qc_print(reg_t flush_reg);
 void dock_run_boot();
 
 void dock_setup_global_shared_mem();

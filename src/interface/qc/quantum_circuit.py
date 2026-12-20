@@ -1,12 +1,9 @@
 import functools
 import inspect
-import operator
-from array import array
 
 import numpy as np
 from ...connect.boot import qcpy_connect
 from ...connect.port_entry import QuantumGates
-from ...connect import QUBIT_MAX_SIZE
 
 from ..cd import CircuitDrawing
 
@@ -17,70 +14,24 @@ from ..error import (
     QubitsToApplyInvalidTypeError,
 )
 
-GATE_BATCH_SIZE = 128
-PARAMS_PER_GATE = 3
-
-
-_QUBIT_MASKS = tuple(1 << i for i in range(QUBIT_MAX_SIZE))
-
-
-def _to_qubit_index(qubit) -> int:
-    return operator.index(qubit)
-
-
-def _to_qubit_indices(qubits_to_apply) -> tuple:
-    if type(qubits_to_apply) is int:
-        return (qubits_to_apply,)
-    try:
-        return tuple(map(_to_qubit_index, qubits_to_apply))
-    except TypeError:  # not iterable, so a single qubit
-        return (_to_qubit_index(qubits_to_apply),)
-
-
-def _out_of_range_error(qubit: int, qubits: int) -> OutOfRangeError:
-    return OutOfRangeError(f"qubit {qubit} out of range for {qubits} qubits")
+# qcpy_connect raises qcpy's own errors for bad qubits and gates
+qcpy_connect.set_error_types(OutOfRangeError, InvalidGateInsertError)
 
 
 def qubit_gate(gate: QuantumGates):
+    """Single qubit gate: logs the gate on every qubit in qubits_to_apply."""
     gate_id = int(gate)
 
     def decorate(func):
         theta_param = inspect.signature(func).parameters.get("theta")
         has_theta = theta_param is not None
 
+        # theta is accepted but not sent yet: blocks carry no params so far
         @functools.wraps(func)
         def gate_method(
             self, qubits_to_apply, theta=theta_param.default if has_theta else None
         ) -> None:
-            if type(qubits_to_apply) is int:
-                qubits_to_apply = (qubits_to_apply,)
-            elif type(qubits_to_apply) is not list:
-                qubits_to_apply = _to_qubit_indices(qubits_to_apply)
-
-            slot = self._staged_count
-
-            for qubit in qubits_to_apply:
-                if type(qubit) is not int:
-                    qubit = _to_qubit_index(qubit)
-
-                if not 0 <= qubit < self.qubits:
-                    self._staged_count = slot
-                    raise _out_of_range_error(qubit, self.qubits)
-
-                self._gate_ids[slot] = gate_id
-                self._qubit_masks[slot] = _QUBIT_MASKS[qubit]
-
-                if has_theta:
-                    self._gate_params[slot * PARAMS_PER_GATE] = theta
-
-                slot += 1
-
-                if slot == GATE_BATCH_SIZE:
-                    self._staged_count = slot
-                    self._flush()
-                    slot = 0
-
-            self._staged_count = slot
+            self._add_qubits(gate_id, qubits_to_apply)
 
         return gate_method
 
@@ -88,6 +39,7 @@ def qubit_gate(gate: QuantumGates):
 
 
 def multi_qubit_gate(gate: QuantumGates, control_count: int = 0):
+    """Multi qubit gate: logs one gate on all of its qubits, controls first."""
     gate_id = int(gate)
 
     def decorate(func):
@@ -106,16 +58,14 @@ def multi_qubit_gate(gate: QuantumGates, control_count: int = 0):
                     kwargs.get(name, defaults[name]) for name in names[len(args) :]
                 )
 
-            self._stage_gate(
-                gate_id, args[:qubit_count], control_count, args[qubit_count:]
-            )
+            self._add_multi(gate_id, control_count, args[:qubit_count])
 
         return gate_method
 
     return decorate
 
 
-class QuantumCircuit:
+class QuantumCircuit(qcpy_connect.Log):
     """
     Organizes and handles inputs to multiple qubits, which architecture matrices are
         calculated on, and multiple class functionality that improve user output.
@@ -145,8 +95,6 @@ class QuantumCircuit:
         sparse: bool = False,
         gpu: bool = False,
     ):
-        self.reg = -1
-        self._staged_count = 0
         self.sparse = sparse
         self.gpu = gpu
         self.qubits = qubits
@@ -159,83 +107,10 @@ class QuantumCircuit:
         if prep != "z" and prep != "y" and prep != "x":
             raise InvalidQubitPrepError("Qubit prep is not x,y,or z")
 
-        if not 0 < qubits <= QUBIT_MAX_SIZE:
-            raise OutOfRangeError(
-                f"qubits must be between 1 and {QUBIT_MAX_SIZE}, got {qubits}"
-            )
-
-        self._gate_ids = array("B", bytes(GATE_BATCH_SIZE))
-        self._qubit_masks = array("Q", bytes(8 * GATE_BATCH_SIZE))
-        self._control_masks = array("Q", bytes(8 * GATE_BATCH_SIZE))
-        self._target_masks = array("Q", bytes(8 * GATE_BATCH_SIZE))
-        self._gate_params = array("d", bytes(8 * PARAMS_PER_GATE * GATE_BATCH_SIZE))
-        self._buffer_addresses = (
-            self._gate_ids.buffer_info()[0],
-            self._qubit_masks.buffer_info()[0],
-            self._control_masks.buffer_info()[0],
-            self._target_masks.buffer_info()[0],
-            self._gate_params.buffer_info()[0],
-        )
-
-        self.reg = qcpy_connect.add_quantum_circuit(self.qubits)
+        # creates the circuit in qcpy_core and its page aligned block log,
+        # raises OutOfRangeError unless 1 <= qubits <= 64
+        super().__init__(qubits)
         qcpy_connect.track(self)
-
-    def __del__(self):
-        try:
-            self._flush()
-        except Exception:
-            pass
-
-    def _flush(self) -> None:
-        """Sends every staged gate of this circuit to qcpy_core in one call."""
-        if self._staged_count:
-
-            qcpy_connect.add_batch(
-                self.reg, self.qubits, self._buffer_addresses, self._staged_count
-            )
-            self._staged_count = 0
-
-    def _stage_gate(
-        self, gate_id: int, qubits: tuple, control_count: int = 0, params: tuple = ()
-    ) -> None:
-        qubit_mask = 0
-
-        for qubit in qubits:
-            if type(qubit) is not int:
-                qubit = _to_qubit_index(qubit)
-
-            if not 0 <= qubit < self.qubits:
-                raise _out_of_range_error(qubit, self.qubits)
-
-            qubit_mask |= _QUBIT_MASKS[qubit]
-
-        if qubit_mask.bit_count() != len(qubits):
-            raise InvalidGateInsertError("gate qubits must be distinct")
-
-        control_mask = 0
-
-        for qubit in qubits[:control_count]:
-            control_mask |= _QUBIT_MASKS[operator.index(qubit)]
-
-        slot = self._staged_count
-
-        self._gate_ids[slot] = gate_id
-        self._qubit_masks[slot] = qubit_mask
-        self._control_masks[slot] = control_mask
-        self._target_masks[slot] = 0
-
-        if (control_count):
-            self._target_masks[slot] = qubit_mask ^ control_mask
-
-        if params:
-            for index, value in enumerate(params, slot * PARAMS_PER_GATE):
-                self._gate_params[index] = value
-
-        slot += 1
-        self._staged_count = slot
-
-        if slot == GATE_BATCH_SIZE:
-            self._flush()
 
     def __eq__(self, circuit) -> bool:
         """Determines if the states of a given QC and this current one are equal to each other.
@@ -262,8 +137,10 @@ class QuantumCircuit:
         Returns:
             str: String output of the quantum circuit drawing.
         """
-        self._flush()
-        return qcpy_connect.print_quantum_circuit_state(self.reg, self.qubits)
+        # circuit_draw = CircuitDrawing(self.qubits)
+        self._print()
+        # return circuit_draw.make([])
+        return ""
 
     def __len__(self) -> int:
         """Amount of possible states in the quantum circuit (2^num_qubits).
@@ -282,8 +159,7 @@ class QuantumCircuit:
     @property
     def state(self):
         """Get the state of the quantum circuit."""
-        self._flush()
-        qcpy_connect.get_quantum_circuit_state(self.reg, is_print=False)
+        self._state()
         return
 
     @property
@@ -410,8 +286,8 @@ class QuantumCircuit:
         Args:
             qubits_to_apply(int, arr[int]): qubits to apply the gate to.
         """
-        for qubit in _to_qubit_indices(qubits_to_apply):
-            self._stage_gate(QuantumGates.U, (qubit,), params=(theta, phi, lmbda))
+        # theta, phi and lmbda are not sent yet: blocks carry no params so far
+        self._add_qubits(int(QuantumGates.U), qubits_to_apply)
 
     def custom(self, qubits_to_apply, gate: np.array) -> None:
         """Insert a custom gate into the quantum circuit.
