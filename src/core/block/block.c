@@ -125,9 +125,6 @@ void block_enqueue(block_buffer_global_t *block_buffer_global, block_t *block) {
     buffer_queue_status_e status = block_buffer_enqueue(buffer_queue, block);
 
     if (status == QUEUE_STATUS_FULL) {
-      // TODO: I really wanna say this is fine, since this is "blocking work",
-      // it just feels a bit gross to fully let it spin.
-      usleep(BLOCK_FULL_SLEEP);
     } else {
       return;
     }

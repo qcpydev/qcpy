@@ -122,6 +122,7 @@ static void *qlog_thread_pool_cleaner(void *idx) {
   pthread_t tid = pthread_self();
 
   qlog_scheduler_local_worker_setup(tid, key, true);
+  qlog_clean_item_t *qlog_cleaner = NULL;
 
   while (qlog_thread_pool_open) {
     pthread_mutex_lock(&qlog_thread_pool.cleaner[key].lock);
@@ -130,21 +131,14 @@ static void *qlog_thread_pool_cleaner(void *idx) {
       qlog_thread_pool_cleaner_await_work(key);
     }
 
-    assert(qlog_thread_pool.cleaner[key].queue.current_items);
-
-    qlog_backlog_handler(qlog_thread_pool.cleaner[key].queue.items->qlog);
-
     assert(qlog_thread_pool.cleaner[key].queue.current_items != 0);
 
-    qlog_thread_pool.cleaner[key].queue.current_items -= 1;
-
-    qlog_clean_item_t *qlog_clean_del =
-        qlog_thread_pool.cleaner[key].queue.items;
+    qlog_clean_item_t *qlog_cleaner = qlog_thread_pool.cleaner[key].queue.items;
 
     qlog_thread_pool.cleaner[key].queue.items =
         qlog_thread_pool.cleaner[key].queue.items->next;
 
-    free(qlog_clean_del);
+    qlog_thread_pool.cleaner[key].queue.current_items -= 1;
 
     if (qlog_thread_pool.cleaner[key].queue.current_items == 0) {
       qlog_thread_pool.cleaner[key].queue.items = NULL;
@@ -152,6 +146,16 @@ static void *qlog_thread_pool_cleaner(void *idx) {
     }
 
     pthread_mutex_unlock(&qlog_thread_pool.cleaner[key].lock);
+
+    qlog_backlog_handler(qlog_cleaner->qlog);
+
+    if (qlog_cleaner->qlog->entry_count % QUBIT_MAX_SIZE == 0 &&
+        qlog_cleaner->qlog->entry_count != 0) {
+      qlog_flush_handler(qlog_cleaner->qlog, 100);
+    }
+
+    free(qlog_cleaner);
+    qlog_cleaner = NULL;
   }
 
   return NULL;
