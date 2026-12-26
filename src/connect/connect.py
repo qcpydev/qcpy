@@ -63,55 +63,6 @@ class Connect:
     def set_error_types(self, out_of_range, invalid_gate_insert) -> None:
         self.qcpy_connect.set_error_types(out_of_range, invalid_gate_insert)
 
-    def __create_qubit_bitmask__(self, to_bitmask: List[int]) -> int:
-        bitmask = 0
-
-        for val in to_bitmask:
-            if val >= QUBIT_MAX_SIZE:
-                return -1
-
-            bitmask |= 1 << val
-
-        return bitmask
-
-    def __create_qubit_bitpack__(self, to_bitpack: List[int]) -> int:
-        bitpack = 0
-        size = len(to_bitpack)
-
-        if size >= QUBIT_MAX_SIZE:
-            return -1
-
-        for i in range(size):
-            if to_bitpack[i] >= QUBIT_MAX_SIZE:
-                return -1
-
-            bitpack |= to_bitpack[i] << (i * QUBIT_BITS_NEEDED)
-
-        return bitpack
-
-    def __create_quantum_gate_param_bitpack__(self, to_bitpack: List[float]) -> int:
-        return 0
-
-    def unpack_qubit_bitpack(self, to_decode: int, size: int) -> List[int]:
-        return [
-            (to_decode >> (i * QUBIT_BITS_NEEDED)) & (QUBIT_MAX_SIZE - 1)
-            for i in range(size)
-        ]
-
-    def unpack_qubit_bitmask(self, to_decode: int) -> List[int]:
-        res = []
-        bitmask = 0
-        qubit = 0
-        while bitmask < (1 << QUBIT_MAX_SIZE):
-            if to_decode & bitmask:
-                res.append((qubit - 1))
-
-            bitmask = 0
-            bitmask |= 1 << qubit
-            qubit += 1
-
-        return res
-
     def track(self, circuit) -> None:
         self.__live_circuits.add(circuit)
 
