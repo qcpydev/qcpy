@@ -138,6 +138,7 @@ void qlog_add_to_backlog(qlog_t *qlog, block_t *block) {
 
   ++(qlog->entry_count);
   ++(qlog->last_entry_id);
+  ++(qlog->backlog.count);
 
   backlog_item->block = *block;
   assert(qlog->backlog.count > 0 && qlog->backlog.items && qlog->backlog.last);
@@ -171,12 +172,10 @@ void qlog_backlog_handler_int(qlog_t *qlog) {
     qlog_entry = qlog_entry_init(qlog->entry_count, &block);
 
     qlog_graph_append(qlog->graph, qlog_entry);
-
     qlog_print_append(&qlog->printer, block.qubit_bitmask, block.target_bitmask,
                       block.gate);
-    *items_in_backlog -= 1;
 
-    ++(qlog->backlog.count);
+    *items_in_backlog -= 1;
 
     temp = backlog_item;
     backlog_item = backlog_item->next;

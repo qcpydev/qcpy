@@ -1,5 +1,4 @@
 import functools
-import inspect
 
 import numpy as np
 from ...connect.boot import qcpy_connect
@@ -18,49 +17,37 @@ from ..error import (
 qcpy_connect.set_error_types(OutOfRangeError, InvalidGateInsertError)
 
 
+def gate_method(func, gate: QuantumGates, control_count: int, qubit_count: int):
+    """Replaces a gate method with a qcpy_connect.Gate, which binds the call's
+    arguments and logs the gate in C. func only gives its signature and docs."""
+    code = func.__code__
+    names = code.co_varnames[1 : code.co_argcount]  # without self
+
+    method = qcpy_connect.Gate(
+        func, int(gate), control_count, qubit_count, names, func.__defaults__ or ()
+    )
+    return functools.update_wrapper(method, func)
+
+
 def qubit_gate(gate: QuantumGates):
     """Single qubit gate: logs the gate on every qubit in qubits_to_apply."""
-    gate_id = int(gate)
 
     def decorate(func):
-        theta_param = inspect.signature(func).parameters.get("theta")
-        has_theta = theta_param is not None
-
-        # theta is accepted but not sent yet: blocks carry no params so far
-        @functools.wraps(func)
-        def gate_method(
-            self, qubits_to_apply, theta=theta_param.default if has_theta else None
-        ) -> None:
-            self._add_qubits(gate_id, qubits_to_apply)
-
-        return gate_method
+        # a qubit_count of 0 is a gate taking qubits_to_apply. theta, phi and
+        # lmbda are accepted but not sent yet: blocks carry no params so far
+        return gate_method(func, gate, control_count=0, qubit_count=0)
 
     return decorate
 
 
 def multi_qubit_gate(gate: QuantumGates, control_count: int = 0):
     """Multi qubit gate: logs one gate on all of its qubits, controls first."""
-    gate_id = int(gate)
 
     def decorate(func):
-        parameters = tuple(inspect.signature(func).parameters.values())[1:]
-        names = tuple(parameter.name for parameter in parameters)
-        defaults = {parameter.name: parameter.default for parameter in parameters}
-        qubit_count = sum(
-            parameter.default is inspect.Parameter.empty for parameter in parameters
-        )
-
-        @functools.wraps(func)
-        def gate_method(self, *args, **kwargs) -> None:
-            if kwargs or len(args) != len(names):
-                func(self, *args, **kwargs)  # raises the usual TypeError on bad args
-                args += tuple(
-                    kwargs.get(name, defaults[name]) for name in names[len(args) :]
-                )
-
-            self._add_multi(gate_id, control_count, args[:qubit_count])
-
-        return gate_method
+        # qubits are the arguments without a default, after self
+        defaults = func.__defaults__ or ()
+        qubit_count = func.__code__.co_argcount - 1 - len(defaults)
+        return gate_method(func, gate, control_count, qubit_count)
 
     return decorate
 
@@ -275,6 +262,7 @@ class QuantumCircuit(qcpy_connect.Log):
             qubits_to_apply(int, arr[int]): qubits to apply the gate to.
         """
 
+    @qubit_gate(QuantumGates.U)
     def u(
         self,
         qubits_to_apply,
@@ -286,8 +274,6 @@ class QuantumCircuit(qcpy_connect.Log):
         Args:
             qubits_to_apply(int, arr[int]): qubits to apply the gate to.
         """
-        # theta, phi and lmbda are not sent yet: blocks carry no params so far
-        self._add_qubits(int(QuantumGates.U), qubits_to_apply)
 
     def custom(self, qubits_to_apply, gate: np.array) -> None:
         """Insert a custom gate into the quantum circuit.

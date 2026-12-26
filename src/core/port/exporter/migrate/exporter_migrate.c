@@ -25,22 +25,20 @@ void exporter_migrate_enqueue_single(exporter_migrate_t *exporter_migrate,
 
     atomic_size_t next_idx = EXPORT_MIGRATE_QUEUE_GET_IDX(tail + 1);
 
-    atomic_uint8_t get_ready =
-        atomic_load_explicit(&exporter_migrate->ready, memory_order_acquire);
-
     if (next_idx == atomic_load_explicit(&exporter_migrate->queues[qubit].head,
                                          memory_order_acquire)) {
       continue;
     }
 
-    atomic_store_explicit(&exporter_migrate->ready,
-                          get_ready |=
-                          1 << qubit % QUACK_CORE_IMPORT_THREAD_COUNT,
-                          memory_order_release);
-
-    exporter_migrate->queues[qubit].entries[next_idx] = *qlog_entry;
+    exporter_migrate->queues[qubit].entries[tail] = *qlog_entry;
     atomic_store_explicit(&exporter_migrate->queues[qubit].tail, next_idx,
                           memory_order_release);
+
+    /* only after the entry is visible, or quack could wake up, find nothing
+     * and go back to sleep with the entry still queued */
+    atomic_fetch_or_explicit(&exporter_migrate->ready,
+                             1u << EXPORTER_MIGRATE_GET_THREAD_ID(qubit),
+                             memory_order_release);
     return;
   }
 }
@@ -53,9 +51,6 @@ void exporter_migrate_dequeue_single(exporter_migrate_t *exporter_migrate,
 
   atomic_size_t head = atomic_load_explicit(
       &exporter_migrate->queues[qubit].head, memory_order_acquire);
-
-  atomic_uint8_t get_ready =
-      atomic_load_explicit(&exporter_migrate->ready, memory_order_acquire);
 
   if (head == atomic_load_explicit(&exporter_migrate->queues[qubit].tail,
                                    memory_order_acquire)) {

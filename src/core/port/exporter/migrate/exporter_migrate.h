@@ -22,7 +22,16 @@
 #define EXPORTER_MIGRATE_QUBIT_QUEUE_SIZE 32u
 
 #define EXPORT_MIGRATE_QUEUE_MAX_IDX (EXPORTER_MIGRATE_QUBIT_QUEUE_SIZE - 1)
-#define EXPORT_MIGRATE_QUEUE_GET_IDX(idx) (idx & EXPORT_MIGRATE_QUEUE_MAX_IDX)
+#define EXPORT_MIGRATE_QUEUE_GET_IDX(idx) ((idx) & EXPORT_MIGRATE_QUEUE_MAX_IDX)
+
+/*
+ * Each quack import thread owns a contiguous range of qubit queues. A thread's
+ * bit in exporter_migrate_t.ready says its range has had entries enqueued.
+ */
+#define EXPORTER_MIGRATE_QUBITS_PER_THREAD                                     \
+  (QUBIT_MAX_SIZE / QUACK_CORE_IMPORT_THREAD_COUNT)
+#define EXPORTER_MIGRATE_GET_THREAD_ID(qubit)                                  \
+  ((qubit) / EXPORTER_MIGRATE_QUBITS_PER_THREAD)
 
 typedef struct exporter_migrate_queue_s {
   atomic_size_t head;

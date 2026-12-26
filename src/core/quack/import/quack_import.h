@@ -1,3 +1,4 @@
+#include <atomic>
 #include <base_tools.h>
 #include <condition_variable>
 #include <exporter_migrate.h>
@@ -31,7 +32,7 @@ public:
   }
 
   inline size_t get_thread_id(size_t start_range) const {
-    return start_range % quack_import_thread_count;
+    return EXPORTER_MIGRATE_GET_THREAD_ID(start_range);
   }
 
   exporter_migrate_t *get_exporter() const { return to_import_from; };
@@ -45,21 +46,28 @@ public:
   }
 
   const inline bool is_work_ready(size_t start_range) const {
-    return ready_thread_bitmask & get_thread_id(start_range);
+    return ready_thread_bitmask.load() & (1u << get_thread_id(start_range));
   }
 
-  const inline bool ready_new_work(uint8_t ready_bitmask) const {
-    bool work_happening = ready_bitmask &= ready_thread_bitmask;
+  /* called by a worker before it drains, so work that lands during the drain
+   * marks it ready again */
+  inline void take_work(size_t start_range) const {
+    ready_thread_bitmask.fetch_and(~(1u << get_thread_id(start_range)));
+  }
 
-    ready_thread_bitmask |= ready_bitmask;
-
+  /* wakes every worker in ready_bitmask, returns if there were any */
+  inline bool ready_new_work(uint8_t ready_bitmask) const {
     for (auto i{0uz}; i < quack_import_thread_count; ++i) {
-      if ((1 << i) & ready_bitmask) {
-        get_cond(i).notify_one();
+      if ((1u << i) & ready_bitmask) {
+        {
+          std::lock_guard<std::mutex> _lock(locks.at(i));
+          ready_thread_bitmask.fetch_or(1u << i);
+        }
+        conds.at(i).notify_one();
       }
     }
 
-    return work_happening;
+    return ready_bitmask != 0;
   }
 
   friend void quack_importer_worker_thread(size_t start_range);
@@ -77,7 +85,8 @@ private:
   mutable std::array<std::mutex, quack_import_thread_count> locks;
   mutable std::array<std::condition_variable, quack_import_thread_count> conds;
 
-  mutable uint8_t ready_thread_bitmask : quack_import_thread_count;
+  mutable std::atomic<uint8_t> ready_thread_bitmask{0};
+  static_assert(quack_import_thread_count <= 8);
 
   explicit QuackImporter(const QuackStart::QuackBootArgs &bootargs) {
     int exporter_shared_memfd = bootargs.get_export_migrate_memfd();
