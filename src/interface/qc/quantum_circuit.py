@@ -13,7 +13,6 @@ from ..error import (
 )
 
 
-
 def gate_method(func, gate: QuantumGates, control_count: int, qubit_count: int):
     """Replaces a gate method with a qcpy_connect.Gate, which binds the call's
     arguments and logs the gate in C. func only gives its signature and docs."""
