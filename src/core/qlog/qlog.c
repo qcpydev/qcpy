@@ -1,139 +1,66 @@
+#include <exporter.h>
 #include <pthread.h>
 #include <qcpy_error.h>
 #include <qlog.h>
-#include <stdio.h>
+#include <qlog_thread_pool.h>
 #include <stdlib.h>
 #include <string.h>
 
-const char *replay_qlog_description[] = {
-    [QLOG_NULL] = "qlog is null",
-    [QLOG_BAD_ENTRY] = "qlog bad entry",
-    [QLOG_CORRUPT] = "qlog corruption",
-    [QLOG_OPTIMIZE_FAILED] = "qlog optimize failed",
-    [QLOG_BAD_SIZING] = "qlog bad sizing",
-    [QLOG_DELETE_FAILED] = "qlog failed to delete"};
-
-qlog_t *qlog_init(uint8_t qubits, uint16_t reg) {
+qlog_t *qlog_init(qubit_t qubits, reg_t reg) {
   qlog_t *qlog = NULL;
 
-  qlog = (qlog_t *)malloc(sizeof(qlog_t));
+  qlog = (qlog_t *)calloc(1, sizeof(qlog_t));
 
   QCPY_ASSERT(qlog, QCPY_ERROR_QLOG, qlog, QLOG_NULL);
 
-  memset(qlog, 0, sizeof(qlog_t));
-
   qlog->qubit_count = qubits;
-  qlog->graph = qlog_graph_init(qlog->qubit_count);
+
+  qlog->graph = qlog_graph_init(qubits);
+  assert(qlog->graph);
+
+  qlog_print_init(&qlog->printer, qubits);
+
   qlog->id = reg;
 
-  pthread_mutex_init(&qlog->lock, NULL);
+  pthread_mutex_init(&qlog->backlog.lock, NULL);
 
   return qlog;
 }
 
 void qlog_delete(qlog_t *qlog) {
-
-  QCPY_ASSERT(!qlog, QCPY_ERROR_QLOG, qlog, QLOG_NULL);
-
-  pthread_mutex_lock(&qlog->lock);
-
-  for (uint16_t i = qlog->entry_count; i > 0; --i) {
-    qlog_entry_t *temp_ptr = qlog->last_entry;
-
-    qlog->last_entry = qlog->last_entry->prev_entry;
-
-    qlog_entry_delete(temp_ptr);
-
-    QCPY_ASSERT(!temp_ptr, QCPY_ERROR_QLOG, qlog, QLOG_DELETE_FAILED);
-  }
-
-  pthread_mutex_unlock(&qlog->lock);
-
-  // qlog_stats_delete(qlog->stats);
-  pthread_mutex_destroy(&qlog->lock);
+  assert(qlog);
+  // TODO: clean this up with new data members
   free(qlog);
   qlog = NULL;
   return;
 }
 
 void qlog_clear(qlog_t *qlog) {
-  QCPY_ASSERT(qlog, QCPY_ERROR_QLOG, qlog, QLOG_NULL);
 
-  pthread_mutex_lock(&qlog->lock);
-  qlog_entry_t *qlog_walker = qlog->entries;
-
-  while (qlog_walker) {
-    qlog_entry_t *temp_walker = qlog_walker;
-    qlog_walker = qlog_walker->next_entry;
-    qlog_entry_delete(temp_walker);
-  }
-
+  assert(qlog);
+  // TODO: clean this up with new data members
   qlog->entry_count = 0;
-
-  pthread_mutex_lock(&qlog->lock);
 
   return;
 }
 
-void qlog_append(qlog_t *qlog, block_t block) {
-  assert(block.type == BLOCK_QLOG_ENTRY);
+void qlog_append(qlog_t *qlog, block_t *block) {
+  assert(qlog);
+  assert(block->type == BLOCK_QLOG_ENTRY);
 
-  QCPY_ASSERT(qlog, QCPY_ERROR_QLOG, qlog, QLOG_NULL);
+  qlog->qubits_used |= block->qubit_bitmask;
 
-  QCPY_ASSERT((block.qubits > qlog->qubit_count), QCPY_ERROR_QLOG, qlog,
-              QLOG_BAD_SIZING);
+  qlog_add_to_backlog(qlog, block);
+}
 
-  if (!qlog->entries) {
-    qlog->entries = qlog_entry_init(qlog->entry_count, block);
-    qlog->last_entry = qlog->entries;
-  } else {
-    qlog->entries = qlog_entry_init(qlog->entry_count, block);
-    qlog->last_entry->next_entry = qlog_entry_init(qlog->entry_count, block);
+void qlog_flush_handler(qlog_t *qlog, bitmask_t work_id) {
+  assert(qlog);
 
-    if (!qlog->last_entry->prev_entry) {
-      qlog->last_entry->next_entry->prev_entry = qlog->entries;
-    } else {
-      qlog->last_entry->next_entry->prev_entry = qlog->last_entry;
-    }
-
-    qlog->last_entry = qlog->last_entry->next_entry;
-  }
-
-  QCPY_ASSERT(qlog->last_entry, QCPY_ERROR_QLOG, qlog, QLOG_BAD_ENTRY);
-
-  ++(qlog->entry_count);
-
-  qlog_graph_append(qlog->graph, qlog->last_entry);
+  exporter_signal_item_append(qlog, work_id);
 }
 
 void qlog_dump_content(qlog_t *qlog, bool verbose) {
-  // stupid ahh build system, dont remove I guess???
-  //
   (void)base_decompress_qubit_bitpack(0, 0);
-
-  if (!qlog) {
-    return;
-  }
-
-  if (qlog->entry_count == 0) {
-    return;
-  }
-
-  if (verbose) {
-  }
-
-  qlog_entry_t *qlog_walker = qlog->entries;
-
-  if (!qlog_walker) {
-    return;
-  }
-
-  for (uint16_t i = 0; i < qlog->entry_count; ++i) {
-    qlog_entry_dump_content(qlog_walker, verbose);
-    qlog_walker = qlog_walker->next_entry;
-  }
-
-  return;
 }
 
 bool qlog_compare(qlog_t *qlog, qlog_t *to_compare) {
@@ -147,18 +74,6 @@ bool qlog_compare(qlog_t *qlog, qlog_t *to_compare) {
 
   if (qlog->entry_count != to_compare->entry_count) {
     return false;
-  }
-
-  qlog_entry_t *qlog_walker = qlog->entries;
-  qlog_entry_t *compare_walker = to_compare->entries;
-
-  for (uint16_t i = 0; i < qlog->entry_count; ++i) {
-    if (qlog_entry_compare(qlog_walker, compare_walker)) {
-      return false;
-    }
-
-    qlog_walker = qlog_walker->next_entry;
-    compare_walker = compare_walker->next_entry;
   }
 
   return true;
@@ -178,12 +93,109 @@ qlog_t *qlog_combine(qlog_t *qlog, qlog_t *to_add) {
   }
 
   qlog->entry_count += to_add->entry_count;
-  qlog->last_entry->next_entry = to_add->entries;
-  qlog->last_entry = to_add->last_entry;
+  qlog->last_entry_id = to_add->last_entry_id;
 
   if (qlog->qubit_count < to_add->qubit_count) {
     qlog->qubit_count = to_add->qubit_count;
   }
 
   return qlog;
+}
+
+void qlog_print_handler(qlog_t *qlog) {
+  assert(qlog);
+  // qlog_printer(&qlog->printer);
+}
+
+static qlog_backlog_item_t *qlog_backlog_item_init(block_t *block) {
+  qlog_backlog_item_t *backlog_item =
+      (qlog_backlog_item_t *)calloc(1, sizeof(qlog_backlog_item_t));
+
+  assert(backlog_item);
+
+  backlog_item->block = *block;
+  return backlog_item;
+}
+
+void qlog_add_to_backlog(qlog_t *qlog, block_t *block) {
+  assert(qlog && block);
+  qlog_backlog_item_t *backlog_item = qlog_backlog_item_init(block);
+  assert(backlog_item);
+
+  bool not_on_cleaner = false;
+  pthread_mutex_lock(&qlog->backlog.lock);
+
+  bool empty = qlog->backlog.count == 0;
+
+  if (empty) {
+    assert(!qlog->backlog.items && !qlog->backlog.last);
+    qlog->backlog.items = backlog_item;
+    qlog->backlog.last = backlog_item;
+  } else {
+    qlog->backlog.last->next = backlog_item;
+    qlog->backlog.last = backlog_item;
+  }
+
+  ++(qlog->entry_count);
+  ++(qlog->last_entry_id);
+  ++(qlog->backlog.count);
+
+  backlog_item->block = *block;
+  assert(qlog->backlog.count > 0 && qlog->backlog.items && qlog->backlog.last);
+
+  pthread_mutex_unlock(&qlog->backlog.lock);
+
+  if (empty) {
+    qlog_clean_try_send_async(qlog);
+  }
+}
+
+void qlog_backlog_item_delete(qlog_backlog_item_t *backlog_item) {
+  assert(backlog_item);
+  free(backlog_item);
+}
+
+void qlog_backlog_handler_int(qlog_t *qlog) {
+  qlog_backlog_item_t *backlog_item = qlog->backlog.items;
+  size_t *items_in_backlog = &qlog->backlog.count;
+
+  if (*items_in_backlog == 0) {
+    assert(!qlog->backlog.items && !qlog->backlog.last);
+    return;
+  }
+
+  qlog_backlog_item_t *temp = NULL;
+  qlog_entry_t *qlog_entry = NULL;
+
+  while (*items_in_backlog > 0) {
+    block_t block = backlog_item->block;
+    qlog_entry = qlog_entry_init(qlog->entry_count, &block);
+
+    qlog_graph_append(qlog->graph, qlog_entry);
+    qlog_print_append(&qlog->printer, block.qubit_bitmask, block.target_bitmask,
+                      block.gate);
+
+    *items_in_backlog -= 1;
+
+    temp = backlog_item;
+    backlog_item = backlog_item->next;
+
+    qlog_backlog_item_delete(temp);
+    // printf("qlog: %p, qlog_count: %lu\n", qlog, qlog->entry_count);
+  }
+
+  qlog->last_entry_id = qlog->entry_count;
+
+  assert(*items_in_backlog == 0);
+
+  qlog->backlog.items = NULL;
+  qlog->backlog.last = NULL;
+}
+
+void qlog_backlog_handler(qlog_t *qlog) {
+  assert(qlog);
+
+  pthread_mutex_lock(&qlog->backlog.lock);
+  qlog_backlog_handler_int(qlog);
+  pthread_mutex_unlock(&qlog->backlog.lock);
 }

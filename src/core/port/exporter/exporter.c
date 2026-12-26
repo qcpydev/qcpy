@@ -6,7 +6,6 @@
 #include <qlog_infra.h>
 #include <qlog_optimize.h>
 #include <semaphore.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -15,73 +14,57 @@
 
 exporter_signal_t exporter_signal;
 
-// TODO: MOVE THIS TO QUACK_EXPORT. We will never actually need to use this
-// shared mem, so whats the point of opening it! We will use our own shared mem
-// for exporter to send info to quack. We are just the mediator for sending over
-// stuff to quack
-//
-
-void exporter_flush_init() { pthread_mutex_init(&exporter_signal.lock, NULL); }
-
-void exporter_init() {
-  int shared_export_space = shm_open(QCPY_EXPORT, O_RDWR, MODE_SHARED_MEM);
-
-  if (shared_export_space == -1) {
-    perror("shm_open child");
-    exit(1);
-  }
-
-  exporter = mmap(NULL, sizeof(*exporter), PROT_ARGS, MAP_SHARED,
-                  shared_export_space, 0);
-
-  if (exporter == MAP_FAILED) {
-    assert(0);
-  }
-
-  dock_export_sem = sem_open(DOCK_EXPORT_SEM, 0);
-  if (dock_export_sem == SEM_FAILED) {
-    perror("sem_open");
-    assert(0);
-  }
-
-  port_export_sem = sem_open(PORT_EXPORT_SEM, 0);
-  if (port_export_sem == SEM_FAILED) {
-    perror("sem_open");
-    assert(0);
-  }
-
-  exporter_migrate_init();
-  exporter->qcpy_core_ready = true;
+void exporter_flush_init() {
+  pthread_mutex_init(&exporter_signal.lock, NULL);
+  pthread_cond_init(&exporter_signal.cond, NULL);
 }
 
-void exporter_process() {
-  int to_process = exporter_signal_item_dequeue();
+export_t *exporter_init(int exporter_memfd, int exporter_migrate_memfd) {
+  assert(exporter_memfd != -1);
 
-  qlog_t *qlog = qlog_infra_find_qlog(to_process);
-  pthread_mutex_lock(&qlog->lock);
+  export_t *exporter = mmap(NULL, sizeof(export_t), PROT_READ | PROT_WRITE,
+                            MAP_SHARED, exporter_memfd, 0);
 
+  assert(open != MAP_FAILED);
+
+  exporter_migrate_init(exporter_migrate_memfd);
+
+  assert(!atomic_load_explicit(&exporter->export_ready, memory_order_acquire));
+  atomic_store_explicit(&exporter->export_ready, true, memory_order_release);
+
+  return exporter;
+}
+
+void exporter_process(qlog_t *qlog) {
   assert(qlog);
 
-  qlog_graph_t *graph_to_process = qlog->graph;
-  assert(graph_to_process);
+  pthread_mutex_lock(&qlog->backlog.lock);
 
-  uint32_t size = graph_to_process->size;
+  qlog_backlog_handler_int(qlog);
 
-  qlog_node_t **to_copy = graph_to_process->nodes;
-  qlog_node_t **qlog_nodes = NULL;
+  // printf("hello from exporter! %p, %lu\n", qlog, qlog->graph->node_count);
 
-  qlog_nodes = (qlog_node_t **)malloc(sizeof(qlog_node_t *) * size);
-  assert(qlog_nodes);
+  qlog_graph_t *qlog_graph = qlog->graph;
+  assert(qlog_graph);
 
-  memcpy(qlog_nodes, to_copy, sizeof(qlog_node_t *) * size);
+  exporter_migrate->qubits_used = qlog->qubits_used;
+  exporter_migrate->last_entry_id = qlog->last_entry_id;
+  exporter_migrate->qlog_id = qlog->id;
 
-  // exporter_migrate_fill_queue(qlog_nodes, size);
-  free(qlog_nodes);
+  qlog_optimize(qlog_graph, true);
 
-  pthread_mutex_unlock(&qlog->lock);
+  exporter_migrate_fill_queue(qlog_graph->nodes, qlog_graph->size);
+
+  memset(qlog_graph->nodes, 0, sizeof(qlog_node_t *) * qlog_graph->size);
+  memset(qlog_graph->nodes_last, 0, sizeof(qlog_node_t *) * qlog_graph->size);
+  qlog_graph->node_count = 0;
+  qlog->last_entry_id = 0;
+
+  pthread_mutex_unlock(&qlog->backlog.lock);
 }
 
-exporter_signal_item_t *exporter_signal_item_init(int flush_reg) {
+exporter_signal_item_t *exporter_signal_item_init(qlog_t *qlog) {
+  assert(qlog);
   exporter_signal_item_t *sig_item;
 
   sig_item = (exporter_signal_item_t *)malloc(sizeof(exporter_signal_item_t));
@@ -89,41 +72,46 @@ exporter_signal_item_t *exporter_signal_item_init(int flush_reg) {
 
   memset(sig_item, 0, sizeof(exporter_signal_item_t));
 
-  sig_item->reg = flush_reg;
+  sig_item->qlog = qlog;
   return sig_item;
 }
 
 void exporter_signal_item_delete(exporter_signal_item_t *sig_item) {
   assert(sig_item);
   free(sig_item);
+
   sig_item = NULL;
 }
 
-int exporter_signal_item_dequeue() {
+qlog_t *exporter_signal_item_dequeue(bitmask_t *work_id) {
   assert(exporter_signal.items);
-  int reg = exporter_signal.items->reg;
-
   exporter_signal_item_t *sig_item = exporter_signal.items;
-  bool was_last = sig_item == exporter_signal.last;
 
-  if (exporter_signal.items->next) {
-    exporter_signal.items = exporter_signal.items->next;
-  }
+  qlog_t *qlog = sig_item->qlog;
 
-  if (was_last) {
-    exporter_signal.items = NULL;
+  *work_id = sig_item->work_id;
+  assert(*work_id != 0);
+
+  exporter_signal.items = exporter_signal.items->next;
+
+  if (!exporter_signal.items) {
     exporter_signal.last = NULL;
   }
 
   exporter_signal_item_delete(sig_item);
 
-  return reg;
+  exporter_signal.count--;
+  return qlog;
 }
 
-void exporter_signal_item_append(int flush_reg) {
-  exporter_signal_item_t *sig_item = exporter_signal_item_init(flush_reg);
+void exporter_signal_item_append(qlog_t *qlog, bitmask_t work_id) {
+  assert(qlog);
+  exporter_signal_item_t *sig_item = exporter_signal_item_init(qlog);
+  sig_item->work_id = work_id;
 
   assert(sig_item);
+
+  pthread_mutex_lock(&exporter_signal.lock);
 
   if (!exporter_signal.items) {
     exporter_signal.items = sig_item;
@@ -132,4 +120,9 @@ void exporter_signal_item_append(int flush_reg) {
     exporter_signal.last->next = sig_item;
     exporter_signal.last = exporter_signal.last->next;
   }
+
+  exporter_signal.count++;
+
+  pthread_cond_signal(&exporter_signal.cond);
+  pthread_mutex_unlock(&exporter_signal.lock);
 }

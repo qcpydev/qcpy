@@ -2,254 +2,208 @@
 #include <base.h>
 #include <base_tools.h>
 #include <dock.h>
-#include <dock_logger.h>
+#include <exporter_migrate.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <qcpy_error.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/random.h>
 #include <unistd.h>
 
-export_t *exporter = NULL;
-import_t *importer = NULL;
-
-sem_t *dock_import_sem;
-sem_t *port_import_sem;
-
-sem_t *dock_export_sem;
-sem_t *port_export_sem;
-
-int shared_export_space;
+export_t *exporter;
+int shared_export_space = -1;
 
 block_buffer_global_t *block_buffer_global_queues = NULL;
 int global_queues_shared_fd = -1;
 
-dock_thread_pool_t dock_thread_pool;
+atomic_size_t work_order_id = 1;
 
-void dock_wait_for_boot() {
+int temp_migrate_memfd;
+exporter_migrate_t *exporter_migrate_watcher;
+bootarg_wrapper_t qcpy_bootarg_wrapper;
+
+void dock_wait_for_qcpy_core_boot() {
   atomic_size_t total = 0;
+  atomic_bool export_ready = false;
+  atomic_bool exporter_migrate_ready = false;
+
   do {
     total = atomic_load_explicit(&block_buffer_global_queues->total_queues,
-                                 memory_order_relaxed);
-  } while (total + 1 != IMPORTER_FUNNEL);
+                                 memory_order_acquire);
+    export_ready =
+        atomic_load_explicit(&exporter->export_ready, memory_order_acquire);
+  } while (total + 1 != DOCK_QUEUES_TOTAL && export_ready == false);
 }
 
-static void dock_create_importer() {
-  importer =
-      (import_t *)base_tools_create_shared_mem(sizeof(import_t), QCPY_IMPORT);
-  assert(importer);
-
-  port_import_sem = base_tools_create_shared_sem(PORT_IMPORT_SEM, 0);
-  assert(port_import_sem);
-
-  dock_import_sem = base_tools_create_shared_sem(DOCK_IMPORT_SEM, 0);
-  assert(dock_import_sem);
-}
-
-static void dock_create_exporter() {
+static void dock_port_quack_init() {
   assert(!exporter);
-  exporter =
-      (export_t *)base_tools_create_shared_mem(sizeof(export_t), QCPY_EXPORT);
-  assert(exporter);
+  shared_export_space = base_tools_create_shared_mem(
+      sizeof(export_t), QCPY_EXPORT, (void **)&exporter);
+  assert(exporter && shared_export_space != -1);
 
-  port_export_sem = base_tools_create_shared_sem(PORT_EXPORT_SEM, 0);
-  assert(port_export_sem);
-
-  dock_export_sem = base_tools_create_shared_sem(DOCK_EXPORT_SEM, 0);
-  assert(dock_export_sem);
+  temp_migrate_memfd = base_tools_create_shared_mem(
+      sizeof(exporter_migrate_t), EXPORTER_MIGRATE_SHARED_MEM,
+      (void **)&exporter_migrate_watcher);
 }
 
-void dock_port_init() {
+static void dock_port_qcpy_core_init() {
   assert(!block_buffer_global_queues);
-  global_queues_shared_fd = base_tools_create_shared_mem_new(
+
+  global_queues_shared_fd = base_tools_create_shared_mem(
       sizeof(block_buffer_global_t), BLOCK_BUFFER_QUEUE_GLOBAL_NAME,
       (void **)&block_buffer_global_queues);
 
   assert(block_buffer_global_queues);
   assert(global_queues_shared_fd != -1);
-
-  // dock_create_importer();
-  // dock_create_exporter();
-
-  dock_thread_pool_launch();
 }
 
-char *dock_init(char *args[]) {
-  if (!args) {
-    return NULL;
-  }
-
-  return args[0];
+void dock_setup_global_shared_mem() {
+  dock_port_qcpy_core_init();
+  dock_port_quack_init();
 }
 
-char *dock_quack_init(char *args[]) {
-  if (!args) {
-    return NULL;
-  }
-
-  return args[1];
-}
-
-char *dock_quack_gpu_init(char *args[]) {
-  if (!args) {
-    return NULL;
-  }
-  return args[2];
-}
-
-bool dock_set_gpu_enabled(char *args[]) { return (!strcmp(args[3], "Y")); }
-
-void dock_run_boot() {
-  assert(boot_thread_args);
-  dock_port_init();
+static void dock_run_qcpy_core_boot() {
   pid_t pid = fork();
   if (pid == 0) {
     prctl(PR_SET_PDEATHSIG, SIGTERM);
-    char shared_mem_fd[20];
-    snprintf(shared_mem_fd, sizeof(shared_mem_fd), "%d",
+    char buffer_queues_memfd_id[20];
+    snprintf(buffer_queues_memfd_id, sizeof(buffer_queues_memfd_id), "%d",
              global_queues_shared_fd);
-    char *args_test[] = {boot_thread_args->exec_name, shared_mem_fd, NULL};
-    execvp(boot_thread_args->exec_name, args_test);
+
+    char exporter_memfd_id[20];
+    snprintf(exporter_memfd_id, sizeof(exporter_memfd_id), "%d",
+             shared_export_space);
+    char exporter_migrate_memfd[20];
+    snprintf(exporter_migrate_memfd, sizeof(exporter_migrate_memfd), "%d",
+             temp_migrate_memfd);
+
+    char *args_test[] = {qcpy_bootarg_wrapper.qcpy_core_exec_name,
+                         buffer_queues_memfd_id, exporter_memfd_id,
+                         exporter_migrate_memfd, NULL};
+    execvp(qcpy_bootarg_wrapper.qcpy_core_exec_name, args_test);
     perror("execvp failed");
     _exit(1);
   }
 
-  pid_t quack_pid = 1;
+  dock_wait_for_qcpy_core_boot();
+}
+
+static void dock_wait_for_quack_boot() {}
+
+static void dock_run_quack_boot() {
+  pid_t quack_pid = fork();
   if (quack_pid == 0) {
     prctl(PR_SET_PDEATHSIG, SIGTERM);
-    char *args_test[] = {boot_thread_args->quack_exec_name, NULL};
 
-    char *run_quack_version = boot_thread_args->is_gpu_enabled
-                                  ? boot_thread_args->quack_gpu_exec_name
-                                  : boot_thread_args->quack_exec_name;
+    char exporter_migrate_memfd[20];
+    snprintf(exporter_migrate_memfd, sizeof(exporter_migrate_memfd), "%d",
+             temp_migrate_memfd);
+
+    char *args_test[] = {qcpy_bootarg_wrapper.quack_exec_name,
+                         exporter_migrate_memfd, NULL};
+
+    char *run_quack_version = qcpy_bootarg_wrapper.quack_exec_name;
 
     execvp(run_quack_version, args_test);
     perror("execvp failed");
     _exit(1);
   }
+
+  dock_wait_for_quack_boot();
 }
 
-static void dock_flush_entries() {
-  sem_post(dock_import_sem);
-  sem_wait(port_import_sem);
+void dock_run_boot() {
+  dock_setup_global_shared_mem();
 
-  importer->flushing = false;
-  importer->flush_reg = 0;
-
-  assert(importer->idx == 0);
+  dock_run_qcpy_core_boot();
+  dock_run_quack_boot();
 }
 
-void dock_get_qc_state(int flush_reg) {}
-
-void dock_thread_pool_launch() {
-  pthread_create(&dock_thread_pool.boot_thread, NULL, dock_thread_pool_init,
-                 NULL);
+void dock_create_random_id(block_t *block) {
+  getrandom(&block->qubit_bitmask, sizeof(size_t), 0);
+  size_t work_order_current =
+      atomic_fetch_add_explicit(&work_order_id, 1, memory_order_release);
+  block->qubit_bitmask = work_order_current;
 }
 
-static struct dock_queue_item_t *dock_queue_item_init(block_t *block) {
-  struct dock_queue_item_t *dock_queue_item =
-      (struct dock_queue_item_t *)malloc(sizeof(struct dock_queue_item_t));
+void dock_get_qc_print(reg_t flush_reg) {
+  block_t *temp_block = (block_t *)calloc(1, sizeof(block_t));
+  assert(temp_block);
+  temp_block->reg = flush_reg;
+  temp_block->type = BLOCK_PRINT_ENTRY;
 
-  dock_queue_item->block = block;
-  dock_queue_item->next = NULL;
-
-  return dock_queue_item;
+  dock_create_random_id(temp_block);
+  block_enqueue(block_buffer_global_queues, temp_block);
 }
 
-void dock_enqueue(block_t *block) {
-  struct dock_queue_item_t *dock_queue_item = dock_queue_item_init(block);
-  assert(&dock_queue_item);
+void dock_get_qc_state(reg_t flush_reg) {
+  block_t temp_block = {0};
+  temp_block.reg = flush_reg;
+  temp_block.type = BLOCK_FLUSH_ENTRY;
 
-  size_t idx = block->reg % DOCK_QUEUES_TOTAL;
-  dock_queue_t *dock_queue = &dock_thread_pool.queue[idx];
+  dock_create_random_id(&temp_block);
+  block_enqueue(block_buffer_global_queues, &temp_block);
 
-  pthread_mutex_lock(&dock_queue->lock);
-
-  if (!dock_queue->head) {
-    dock_queue->head = dock_queue_item;
-    dock_queue->tail = dock_queue_item;
-  } else {
-    dock_queue->tail->next = dock_queue_item;
-    dock_queue->tail = dock_queue->tail->next;
-  }
-
-  ++dock_queue->item_count;
-
-  pthread_cond_signal(&dock_queue->cond);
-
-  pthread_mutex_unlock(&dock_queue->lock);
+  // TODO: await for unique rand id to be stored back into the exporter data,
+  // letting us know that this round of statevector info  is uniquely ours in
+  // this routine.
+  usleep(4000);
 }
 
-int dock_add(block_t *block) {
-  dock_enqueue(block);
-  return 1;
+size_t dock_create_qc(qubit_t qubits) {
+  assert(qubits != 0);
+
+  block_t temp_block = {0};
+  temp_block.type = BLOCK_QLOG_CREATE;
+  temp_block.size = qubits;
+
+  dock_create_random_id(&temp_block);
+  temp_block.reg = temp_block.qubit_bitmask;
+  block_enqueue(block_buffer_global_queues, &temp_block);
+
+  return temp_block.reg;
 }
 
-void dock_queue_init(dock_queue_t *dock_queue) {
-  assert(dock_queue);
-  pthread_mutex_init(&dock_queue->lock, NULL);
-  pthread_cond_init(&dock_queue->cond, NULL);
+void dock_add(block_t *block) {
+  block->type = BLOCK_QLOG_ENTRY;
+  block_enqueue(block_buffer_global_queues, block);
 }
 
-block_t *dock_dequeue(dock_queue_t *dock_queue) {
-  assert(dock_queue);
-  block_t *block = NULL;
+void dock_add_arr(block_t *blocks, size_t size) {
+  assert(blocks);
 
-  pthread_mutex_lock(&dock_queue->lock);
-
-  while (dock_queue->item_count == 0) {
-    pthread_cond_wait(&dock_queue->cond, &dock_queue->lock);
-  }
-
-  dock_queue_item_t *head = dock_queue->head;
-
-  assert(head);
-
-  block = head->block;
-
-  dock_queue->head = head->next;
-
-  if (!dock_queue->head) {
-    dock_queue->tail = NULL;
-  }
-
-  assert(dock_queue->item_count > 0);
-  --dock_queue->item_count;
-
-  pthread_mutex_unlock(&dock_queue->lock);
-
-  free(head);
-
-  return block;
-}
-
-static void *dock_queue_dequeue_worker_thread(void *queue_id) {
-  assert(&queue_id);
-  size_t id = (size_t)queue_id;
-  assert(id < DOCK_QUEUES_TOTAL && id >= 0);
-  dock_queue_t *dock_queue = &dock_thread_pool.queue[id];
-
-  for (;;) {
-    block_t *block = dock_dequeue(dock_queue);
-    block_enqueue(block_buffer_global_queues, block);
+  for (size_t i = 0; i < size; ++i) {
+    dock_add(&blocks[i]);
   }
 }
 
-void *dock_thread_pool_init(void *not_used) {
-  (void)not_used;
+static void dock_run_setup_qcpy_core_bootargs(char *args[]) {
+  assert(args && args[0]);
+  qcpy_bootarg_wrapper.qcpy_core_exec_name = args[QCPY_BOOTARG_CORE_EXEC_NAME];
+}
 
-  for (size_t i = 0; i < DOCK_QUEUES_TOTAL; ++i) {
-    dock_queue_init(&dock_thread_pool.queue[i]);
-    pthread_create(&dock_thread_pool.threads[i], NULL,
-                   dock_queue_dequeue_worker_thread, (void *)i);
-  }
+static void dock_run_setup_quack_bootargs(char *args[]) {
+  assert(args && args[0]);
+  qcpy_bootarg_wrapper.quack_exec_name = args[QCPY_BOOTARG_QUACK_EXEC_NAME];
+  qcpy_bootarg_wrapper.quack_gpu_exec_name =
+      args[QCPY_BOOTARG_QUACK_GPU_EXEC_NAME];
+  qcpy_bootarg_wrapper.is_gpu_enabled = args[QCPY_BOOTARG_IS_GPU_ENABLED];
+}
 
-  for (size_t i = 0; i < DOCK_QUEUES_TOTAL; ++i) {
-    pthread_join(dock_thread_pool.threads[i], NULL);
-  }
+static void dock_run_setup_bootargs(char *args[]) {
+  assert(args && args[0]);
+  dock_run_setup_qcpy_core_bootargs(args);
+  dock_run_setup_quack_bootargs(args);
+}
 
-  return NULL;
+void dock_setup_early_init(char *args[]) {
+  assert(args && args[0]);
+
+  dock_run_setup_bootargs(args);
+  dock_run_boot();
 }

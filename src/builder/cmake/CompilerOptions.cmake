@@ -42,6 +42,7 @@ set(CMAKE_MAP_IMPORTED_CONFIG_LSAN RELEASE)
 set(CMAKE_MAP_IMPORTED_CONFIG_TSAN RELEASE)
 set(CMAKE_MAP_IMPORTED_CONFIG_MSAN RELEASE)
 set(CMAKE_MAP_IMPORTED_CONFIG_UBSAN RELEASE)
+set(CMAKE_MAP_IMPORTED_CONFIG_FLAME RELEASE)
 
 set(CMAKE_PREFIX_PATH "/opt/check" ${CMAKE_PREFIX_PATH})
 
@@ -85,7 +86,15 @@ set(CMAKE_EXE_LINKER_FLAGS_TSAN   "-fsanitize=thread" CACHE STRING "" FORCE)
 set(CMAKE_SHARED_LINKER_FLAGS_TSAN "-fsanitize=thread" CACHE STRING "" FORCE)
 mark_as_advanced(CMAKE_C_FLAGS_TSAN CMAKE_CXX_FLAGS_TSAN)
 
+# ── Flame (make flame): Release, plus frame pointers so perf can walk stacks ───
+set(FLAME_FLAGS "-O3 -DNDEBUG -g -fno-omit-frame-pointer -fno-optimize-sibling-calls")
+
+set(CMAKE_C_FLAGS_FLAME   "${FLAME_FLAGS}" CACHE STRING "" FORCE)
+set(CMAKE_CXX_FLAGS_FLAME "${FLAME_FLAGS}" CACHE STRING "" FORCE)
+set(CMAKE_CUDA_FLAGS_FLAME "-O3 -DNDEBUG" CACHE STRING "" FORCE)
+mark_as_advanced(CMAKE_C_FLAGS_FLAME CMAKE_CXX_FLAGS_FLAME CMAKE_CUDA_FLAGS_FLAME)
+
 # ── Tell CMake these are valid build types (for IDEs + validation) ─────────────
 set_property(CACHE CMAKE_BUILD_TYPE PROPERTY
-    STRINGS "Debug;Release;RelWithDebInfo;MinSizeRel;Asan;Msan;Ubsan;Tsan"
+    STRINGS "Debug;Release;RelWithDebInfo;MinSizeRel;Asan;Msan;Ubsan;Tsan;Flame"
 )

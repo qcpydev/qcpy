@@ -6,9 +6,8 @@
 qlog_node_t *qlog_node_init(qlog_entry_t *qlog_entry, uint64_t id,
                             qubit_t qubit, bool optimize_node) {
   assert(qlog_entry);
-  qlog_node_t *qlog_node = (qlog_node_t *)malloc(sizeof(qlog_node_t));
+  qlog_node_t *qlog_node = (qlog_node_t *)calloc(1, sizeof(qlog_node_t));
   assert(qlog_node);
-  memset(qlog_node, 0, sizeof(qlog_node_t));
   qlog_node->qlog_entry = qlog_entry;
   qlog_node->id = id;
   qlog_node->qubit = qubit;

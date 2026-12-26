@@ -1,10 +1,12 @@
+import importlib.machinery
 import os
 from .connect import Connect
+import sys
 
 FILE_PATH = os.path.dirname(os.path.realpath(__file__))
 BUILD_PATH = "/builder/build/"
 
-CONNECT_NAME = "lib/libqcpy_connect.so"
+CONNECT_NAME = "lib/qcpy_connect" + importlib.machinery.EXTENSION_SUFFIXES[0]
 CORE_NAME = "bin/qcpy_core"
 QUACK_NAME = "bin/quack_core"
 QUACK_GPU_NAME = "bin/quack_core_gpu"
@@ -23,8 +25,15 @@ QUACK_FILE_PATH = (
 
 
 QUACK_GPU_FILE_PATH = (
-    str(os.path.abspath(os.path.join(FILE_PATH, os.pardir))) + BUILD_PATH + QUACK_GPU_NAME
+    str(os.path.abspath(os.path.join(FILE_PATH, os.pardir)))
+    + BUILD_PATH
+    + QUACK_GPU_NAME
 )
 
-# TODO: set up arguments, check if custom was imported from qcpy, and then dont boot until we get the function call
-qcpy_connect = Connect([], QCPY_CONNECT_FILE_PATH, QCPY_CORE_FILE_PATH, QUACK_FILE_PATH, QUACK_GPU_FILE_PATH)
+qcpy_connect = Connect(
+    [],
+    QCPY_CONNECT_FILE_PATH,
+    QCPY_CORE_FILE_PATH,
+    QUACK_FILE_PATH,
+    QUACK_GPU_FILE_PATH,
+)

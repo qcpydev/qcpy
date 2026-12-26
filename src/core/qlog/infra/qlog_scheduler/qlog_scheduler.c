@@ -1,47 +1,59 @@
+#define _GNU_SOURCE
 #include <assert.h>
 #include <qcpy_error.h>
 #include <qlog_scheduler.h>
-#include <stdio.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 qlog_scheduler_t qlog_scheduler;
 
-void qlog_scheduler_init() {
-  qlog_scheduler.policy = QLOG_SCHED_POLICY;
+#define QLOG_SCHED_WORKER_THREAD -20
+#define QLOG_SCHED_BACKGROUND_THREAD 10
 
-  for (uint64_t i = 0; i < IMPORTER_FUNNEL; ++i) {
-    int set_attr = pthread_attr_init(&qlog_scheduler.attributes[i]);
+void qlog_scheduler_set_cpu_affis() {
+  size_t num_cpus = sysconf(_SC_NPROCESSORS_ONLN);
+  assert(num_cpus != 0);
 
-    if (set_attr) {
-      perror("pthread_attr_init failed");
-    }
+  for (size_t i = 0, cpu = 0; i < IMPORTER_FUNNEL; ++i, ++cpu) {
+    CPU_ZERO(&qlog_scheduler.cpu_affi.cpu_set[i]);
 
-    set_attr = pthread_attr_setschedpolicy(&qlog_scheduler.attributes[i],
-                                           QLOG_SCHED_POLICY);
+    qlog_scheduler.cpu_affi.cpu_affi[i] = cpu % num_cpus;
 
-    if (set_attr) {
-      perror("pthread_attr_setschedpolicy");
-    }
-
-    set_attr = pthread_attr_setschedparam(&qlog_scheduler.attributes[i],
-                                          &qlog_scheduler.params[i]);
+    CPU_SET(qlog_scheduler.cpu_affi.cpu_affi[i],
+            &qlog_scheduler.cpu_affi.cpu_set[i]);
   }
 }
 
-void qlog_scheduler_set(pthread_t *qlog_worker, int weight_priority,
-                        uint64_t idx) {
-  assert(qlog_worker && weight_priority <= QLOG_SCHED_MAX_PRIORITY &&
-         weight_priority >= QLOG_SCHED_MIN_PRIORITY);
-  int current_policy = 0;
-  pthread_getschedparam(*qlog_worker, &current_policy,
-                        &qlog_scheduler.params[idx]);
+static void qlog_scheduler_assign_cpu_affi(pthread_t tid, size_t key) {
+  assert(tid && key < IMPORTER_FUNNEL);
 
-  (void)pthread_setschedprio(*qlog_worker, (int)weight_priority);
+  int res_assign_affi = pthread_setaffinity_np(
+      tid, sizeof(cpu_set_t), &qlog_scheduler.cpu_affi.cpu_set[key]);
 
-  int min_prio = sched_get_priority_min(SCHED_RR);
-  int max_prio = sched_get_priority_max(SCHED_RR);
-
-  if (weight_priority >= min_prio || weight_priority <= max_prio) {
-    (void)pthread_setschedprio(*qlog_worker, weight_priority);
+  if (res_assign_affi != 0) {
+    perror("set up affi failed");
+    assert(0);
   }
+}
+
+static void qlog_scheduler_set_sched_priority(pthread_t tid, size_t key,
+                                              bool is_background) {
+  assert(tid && key < IMPORTER_FUNNEL);
+
+  int sched_pri =
+      is_background ? QLOG_SCHED_BACKGROUND_THREAD : QLOG_SCHED_WORKER_THREAD;
+
+  int ret_val = setpriority(PRIO_PROCESS, tid, sched_pri);
+
+  assert(ret_val != 0);
+  assert(getpriority(PRIO_PROCESS, tid) == -1);
+}
+
+void qlog_scheduler_local_worker_setup(pthread_t tid, size_t key,
+                                       bool is_background) {
+  assert(tid && key < IMPORTER_FUNNEL);
+  qlog_scheduler_assign_cpu_affi(tid, key);
+  qlog_scheduler_set_sched_priority(tid, key, is_background);
 }

@@ -1,4 +1,6 @@
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <block.h>
 #include <complex.h>
 #include <fcntl.h>
@@ -7,6 +9,7 @@
 #include <stdint.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <uuid/uuid.h>
 
 #pragma once
 #ifndef DOCK_H
@@ -16,37 +19,36 @@
  * Dock has the core goal of dispatching data for other processes to consume. It
  * also has the ability to signal another process to handle different tasks,
  * such as quack_core to do calculations on a quantum circuit.
- * There is a thread pool that live on the process. The main Python/ctypes
- * thread will enqueue the block onto a thread via an LL, in which the
+ * Python reaches dock through py_connect, the qcpy_connect extension module.
+ * Each quantum circuit logs its gates in its own dock logger, which hands
+ * them to dock_add_arr in order, one block_enqueue per block, onto the
+ * buffer queue qcpy_core reads for that reg.
  */
-typedef struct dock_add_params_s {
-  uint64_t *qubits;
-  uint64_t *controlled_qubits;
-  uint64_t *target_qubits;
-} dock_add_params_t;
 
-int dock_add(block_t *block);
+void dock_add(block_t *block);
+void dock_add_arr(block_t *blocks, size_t size);
+void dock_get_qc_state(reg_t flush_reg);
+void dock_get_qc_print(reg_t flush_reg);
 void dock_run_boot();
 
-char *dock_init(char *args[]);
-char *dock_quack_init(char *args[]);
-char *dock_quack_gpu_init(char *args[]);
-bool dock_set_gpu_enabled(char *args[]);
+void dock_setup_global_shared_mem();
+void dock_wait_for_qcpy_core_boot();
 
-void dock_port_init();
-void dock_wait_for_boot();
+typedef enum {
+  QCPY_BOOTARG_CORE_EXEC_NAME,
+  QCPY_BOOTARG_QUACK_EXEC_NAME,
+  QCPY_BOOTARG_QUACK_GPU_EXEC_NAME,
+  QCPY_BOOTARG_IS_GPU_ENABLED,
+} boot_args_e;
 
-void dock_free_qc_entries(block_t *blocks);
-
-typedef struct boot_thread_args_s {
-  char *exec_name;
+typedef struct bootarg_wrapper_s {
+  char *qcpy_core_exec_name;
   char *quack_exec_name;
   char *quack_gpu_exec_name;
   bool is_gpu_enabled;
-  char **args;
-} boot_thread_args_t;
+} bootarg_wrapper_t;
 
-extern boot_thread_args_t *boot_thread_args;
+extern bootarg_wrapper_t qcpy_bootarg_wrapper;
 
 typedef struct dock_queue_item_t dock_queue_item_t;
 
@@ -63,21 +65,12 @@ typedef struct dock_queue_s {
   pthread_cond_t cond;
 } dock_queue_t;
 
-#define DOCK_QUEUES_TOTAL (BLOCK_QUEUES_TOTAL / 4)
-
-typedef struct dock_thread_pool_s {
-  pthread_t threads[DOCK_QUEUES_TOTAL];
-  dock_queue_t queue[DOCK_QUEUES_TOTAL];
-  pthread_t boot_thread;
-} dock_thread_pool_t;
+#define DOCK_QUEUES_TOTAL (8)
 
 void dock_queue_init(dock_queue_t *dock_queue);
 void dock_enqueue(block_t *block);
 block_t *dock_dequeue(dock_queue_t *dock_queue);
-void *dock_thread_pool_init(void *not_used);
-void dock_thread_pool_delete();
-void dock_thread_pool_launch();
-
-extern dock_thread_pool_t dock_thread_pool;
+void dock_setup_early_init(char *args[]);
+size_t dock_create_qc(qubit_t qubits);
 
 #endif // DOCK_H

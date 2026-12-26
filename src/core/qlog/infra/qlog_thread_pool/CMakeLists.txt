@@ -9,4 +9,5 @@ target_link_libraries(qlog_thread_pool PUBLIC
     qlog_entry
     qlog_register
     qcpy_error
+    qlog_scheduler
 )

@@ -6,38 +6,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-qlog_graph_t *qlog_graph_init(uint16_t size) {
+qlog_graph_t *qlog_graph_init(qubit_t size) {
   qlog_graph_t *qlog_graph = NULL;
-  qlog_graph = (qlog_graph_t *)malloc(sizeof(qlog_graph_t));
+  qlog_graph = (qlog_graph_t *)calloc(1, sizeof(qlog_graph_t));
   assert(qlog_graph);
-  memset(qlog_graph, 0, sizeof(qlog_graph_t));
 
   qlog_graph->size = size;
 
-  qlog_graph->nodes = (qlog_node_t **)malloc(sizeof(qlog_node_t *) * size);
+  qlog_graph->nodes = (qlog_node_t **)calloc(1, sizeof(qlog_node_t *) * size);
 
   assert(qlog_graph->nodes);
 
-  qlog_graph->node_checkpoint =
-      (qlog_node_t **)malloc(sizeof(qlog_node_t *) * size);
-
-  qlog_graph->nodes_last = (qlog_node_t **)malloc(sizeof(qlog_node_t *) * size);
-
-  for (uint16_t i = 0; i < size; ++i) {
-    qlog_graph->nodes[i] = 0;
-    qlog_graph->node_checkpoint[i] = 0;
-    qlog_graph->nodes_last[i] = 0;
-  }
+  qlog_graph->nodes_last =
+      (qlog_node_t **)calloc(1, sizeof(qlog_node_t *) * size);
 
   return qlog_graph;
-}
-
-void qlog_graph_update_checkpoint(qlog_graph_t *qlog_graph) {
-  assert(qlog_graph);
-  qlog_graph->checkpointed = true;
-  for (uint64_t i = 0; i < qlog_graph->size; ++i) {
-    qlog_graph->node_checkpoint[i] = qlog_graph->nodes_last[i];
-  }
 }
 
 void qlog_graph_append(qlog_graph_t *qlog_graph, qlog_entry_t *qlog_entry) {
@@ -83,14 +66,6 @@ void qlog_graph_append(qlog_graph_t *qlog_graph, qlog_entry_t *qlog_entry) {
 
   ++qlog_graph->node_count;
   ++qlog_graph->total_node_count;
-
-  if (qlog_graph->node_count % IMPORT_MAX_SIZE == 0 &&
-      qlog_graph->node_count > 0) {
-    if (qlog_optimize(qlog_graph, false)) {
-      // coming back to this later for sake of headache...
-      // qlog_graph_update_checkpoint(qlog_graph);
-    }
-  }
 }
 
 static void qlog_graph_delete_node_int(qlog_node_t **qlog_node_point,
@@ -111,7 +86,7 @@ static void qlog_graph_delete_node_int(qlog_node_t **qlog_node_point,
     qlog_node->next->prev = NULL;
     qlog_node_point[idx] = qlog_node->next;
   } else {
-    memset(&qlog_node_point[idx], 0, sizeof(qlog_node_t));
+    memset(qlog_node_point[idx], 0, sizeof(qlog_node_t));
     qlog_node_point[idx] = NULL;
   }
 
@@ -256,3 +231,5 @@ void qlog_graph_insert(qlog_graph_t *qlog_graph, qlog_node_t *qlog_node,
   ++qlog_graph->total_node_count;
   ++qlog_graph->node_count;
 }
+
+void qlog_graph_flush(qlog_graph_t *qlog_graph);

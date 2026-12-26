@@ -28,7 +28,6 @@ static void validate_block_buffer_queue(size_t queue_idx) {
 }
 
 #endif
-static _Atomic size_t counter;
 
 static atomic_size_t
 block_buffer_global_new(block_buffer_global_t *block_buffer_global,
@@ -75,7 +74,7 @@ block_buffer_enqueue(block_buffer_queue_t *block_buffer_queue, block_t *block) {
   assert(block && block_buffer_queue);
 
   block_idx_t tail =
-      atomic_load_explicit(&block_buffer_queue->tail, memory_order_relaxed);
+      atomic_load_explicit(&block_buffer_queue->tail, memory_order_acquire);
 
   block_idx_t next_idx = (tail + 1) & BLOCK_QUEUE_IDX_MAX;
 
@@ -85,9 +84,9 @@ block_buffer_enqueue(block_buffer_queue_t *block_buffer_queue, block_t *block) {
   }
 
   block_buffer_queue->queue[tail] = *block;
+
   atomic_store_explicit(&block_buffer_queue->tail, next_idx,
                         memory_order_release);
-
   return QUEUE_STATUS_ENQUEUED;
 }
 
@@ -106,13 +105,6 @@ block_enqueue_find_buffer_queue(block_buffer_global_t *block_buffer_global,
   return &block_buffer_global->queues[queue_idx];
 }
 
-void block_add(block_t *block, import_t *importer) {
-  assert(block && importer);
-
-  importer->queue[importer->idx] = *block;
-  importer->queue[importer->idx].used = true;
-  importer->idx++;
-}
 static block_buffer_queue_t *
 block_buffer_queue_get_with_qid(block_buffer_global_t *block_buffer_global,
                                 block_buffer_queue_id_t queue_id) {
@@ -133,19 +125,17 @@ void block_enqueue(block_buffer_global_t *block_buffer_global, block_t *block) {
     buffer_queue_status_e status = block_buffer_enqueue(buffer_queue, block);
 
     if (status == QUEUE_STATUS_FULL) {
-      _Atomic size_t counter_temp =
-          atomic_fetch_add_explicit(&counter, 1, memory_order_acquire);
-      // printf("full! full count: %lu\n", counter_temp);
     } else {
       return;
     }
   }
 }
 
-static buffer_queue_status_e
+buffer_queue_status_e
 block_buffer_dequeue(block_buffer_queue_t *block_buffer_queue,
                      block_t *block_to_use) {
   assert(block_buffer_queue);
+
   size_t head =
       atomic_load_explicit(&block_buffer_queue->head, memory_order_relaxed);
 
@@ -160,33 +150,6 @@ block_buffer_dequeue(block_buffer_queue_t *block_buffer_queue,
                         (head + 1) & BLOCK_QUEUE_IDX_MAX, memory_order_release);
 
   return QUEUE_STATUS_DEQUEUED;
-}
-
-block_t block_dequeue(block_buffer_global_t *block_buffer_global,
-                      block_buffer_queue_id_t queue_id) {
-#ifdef DEBUG
-  pid_t tid = pthread_self();
-  validate_block_buffer_queue(queue_idx, tid);
-#endif
-  block_buffer_queue_t *buffer_queue =
-      block_buffer_queue_get_with_qid(block_buffer_global, queue_id);
-
-  block_t use_to_dequeue = {0};
-
-  for (;;) {
-    buffer_queue_status_e status =
-        block_buffer_dequeue(buffer_queue, &use_to_dequeue);
-
-    if (status == QUEUE_STATUS_EMPTY) {
-      // handle bell wait;
-    } else {
-      assert(status == QUEUE_STATUS_DEQUEUED);
-      // tell dock something has happened here
-      return use_to_dequeue;
-    }
-  }
-
-  return use_to_dequeue;
 }
 
 block_buffer_global_t *block_buffer_global_open(int shared_mem_fd) {
