@@ -9,12 +9,9 @@ from ..cd import CircuitDrawing
 from ..error import (
     InvalidGateInsertError,
     InvalidQubitPrepError,
-    OutOfRangeError,
     QubitsToApplyInvalidTypeError,
 )
 
-# qcpy_connect raises qcpy's own errors for bad qubits and gates
-qcpy_connect.set_error_types(OutOfRangeError, InvalidGateInsertError)
 
 
 def gate_method(func, gate: QuantumGates, control_count: int, qubit_count: int):
@@ -33,8 +30,6 @@ def qubit_gate(gate: QuantumGates):
     """Single qubit gate: logs the gate on every qubit in qubits_to_apply."""
 
     def decorate(func):
-        # a qubit_count of 0 is a gate taking qubits_to_apply. theta, phi and
-        # lmbda are accepted but not sent yet: blocks carry no params so far
         return gate_method(func, gate, control_count=0, qubit_count=0)
 
     return decorate
@@ -44,7 +39,6 @@ def multi_qubit_gate(gate: QuantumGates, control_count: int = 0):
     """Multi qubit gate: logs one gate on all of its qubits, controls first."""
 
     def decorate(func):
-        # qubits are the arguments without a default, after self
         defaults = func.__defaults__ or ()
         qubit_count = func.__code__.co_argcount - 1 - len(defaults)
         return gate_method(func, gate, control_count, qubit_count)

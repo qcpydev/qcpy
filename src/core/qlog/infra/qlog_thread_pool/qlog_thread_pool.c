@@ -133,7 +133,7 @@ static void *qlog_thread_pool_cleaner(void *idx) {
 
     assert(qlog_thread_pool.cleaner[key].queue.current_items != 0);
 
-    qlog_clean_item_t *qlog_cleaner = qlog_thread_pool.cleaner[key].queue.items;
+    qlog_cleaner = qlog_thread_pool.cleaner[key].queue.items;
 
     qlog_thread_pool.cleaner[key].queue.items =
         qlog_thread_pool.cleaner[key].queue.items->next;

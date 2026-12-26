@@ -51,6 +51,8 @@ void exporter_process(qlog_t *qlog) {
   exporter_migrate->last_entry_id = qlog->last_entry_id;
   exporter_migrate->qlog_id = qlog->id;
 
+  qlog_optimize(qlog_graph, true);
+
   exporter_migrate_fill_queue(qlog_graph->nodes, qlog_graph->size);
 
   memset(qlog_graph->nodes, 0, sizeof(qlog_node_t *) * qlog_graph->size);

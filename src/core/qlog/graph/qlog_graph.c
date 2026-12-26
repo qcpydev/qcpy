@@ -66,9 +66,6 @@ void qlog_graph_append(qlog_graph_t *qlog_graph, qlog_entry_t *qlog_entry) {
 
   ++qlog_graph->node_count;
   ++qlog_graph->total_node_count;
-
-  if (qlog_optimize(qlog_graph, false)) {
-  }
 }
 
 static void qlog_graph_delete_node_int(qlog_node_t **qlog_node_point,
