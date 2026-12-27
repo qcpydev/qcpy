@@ -69,7 +69,7 @@ void qlog_thread_join(uint64_t idx) {
 
 qlog_t *qlog_thread_pool_get_qlog(reg_t reg) {
   uint64_t key = reg % IMPORTER_FUNNEL;
-  qlog_register_buf_t *qlog_reg_buf = qlog_register_pool_find(key, reg);
+  qlog_register_node_t *qlog_reg_buf = qlog_register_pool_find(key, reg);
   assert(qlog_reg_buf);
 
   return qlog_reg_buf->qlog;
