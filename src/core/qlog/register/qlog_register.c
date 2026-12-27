@@ -1,16 +1,18 @@
 #include <qlog_register.h>
+#include <qlog_register_avl.h>
 #include <stdlib.h>
 #include <unistd.h>
 
 qlog_register_pool_t qlog_register_pool;
 
-void qlog_register_buf_delete(qlog_register_buf_t *qlog_register_buf) {
+void qlog_register_buf_delete(qlog_register_node_t *qlog_register_buf) {
   assert(qlog_register_buf);
   free(qlog_register_buf);
   qlog_register_buf = NULL;
 }
 
-void qlog_register_add(qlog_register_buf_t *qlog_register_buf, block_t *block) {
+void qlog_register_add(qlog_register_node_t *qlog_register_buf,
+                       block_t *block) {
   assert(block->type == BLOCK_QLOG_ENTRY);
 
   assert(qlog_register_buf);
@@ -55,8 +57,8 @@ qlog_register_pool_cache_refresh(qlog_register_lru_item_t *qlog_reg_lru_item,
   qlog_reg_cache->ptr_list = qlog_reg_lru_item;
 }
 
-static qlog_register_buf_t *qlog_register_pool_find_cache(size_t key,
-                                                          reg_t reg) {
+static qlog_register_node_t *qlog_register_pool_find_cache(size_t key,
+                                                           reg_t reg) {
   assert(reg && key < IMPORTER_FUNNEL);
   qlog_register_assoc_cache_t *qlog_reg_cache = &qlog_register_pool.cache[key];
 
@@ -77,29 +79,8 @@ static qlog_register_buf_t *qlog_register_pool_find_cache(size_t key,
   return NULL;
 }
 
-static qlog_register_buf_t *qlog_register_pool_find_list(size_t key,
-                                                         reg_t reg) {
-  assert(reg && key < IMPORTER_FUNNEL);
-  qlog_register_buf_t *qlog_reg_list = qlog_register_pool.list[key].regs;
-
-  assert(qlog_reg_list);
-
-  while (qlog_reg_list) {
-    if (qlog_reg_list->qlog->id == reg) {
-      return qlog_reg_list;
-    }
-
-    qlog_reg_list = qlog_reg_list->next;
-  }
-
-  assert(!"Did not find qlog reg in list, which doesnt make sense unless "
-          "something stupid has happened");
-
-  return NULL;
-}
-
 static void qlog_register_pool_evict(qlog_register_cache_lru_t *qlog_reg_cache,
-                                     qlog_register_buf_t *to_replace) {
+                                     qlog_register_node_t *to_replace) {
   assert(qlog_reg_cache && to_replace);
 
   qlog_reg_cache->last->qlog_register_buf = to_replace;
@@ -108,7 +89,7 @@ static void qlog_register_pool_evict(qlog_register_cache_lru_t *qlog_reg_cache,
 
 static void
 qlog_register_pool_cache_insert(size_t key,
-                                qlog_register_buf_t *qlog_register) {
+                                qlog_register_node_t *qlog_register) {
   assert(qlog_register);
   qlog_register_assoc_cache_t *qlog_reg_cache = &qlog_register_pool.cache[key];
 
@@ -131,15 +112,16 @@ qlog_register_pool_cache_insert(size_t key,
   assert(qlog_register_pool_find_cache(key, qlog_register->qlog->id));
 }
 
-qlog_register_buf_t *qlog_register_pool_find(size_t key, reg_t reg) {
+qlog_register_node_t *qlog_register_pool_find(size_t key, reg_t reg) {
   assert(key < IMPORTER_FUNNEL && reg != 0);
 
-  qlog_register_buf_t *qlog_reg_buf = NULL;
+  qlog_register_node_t *qlog_reg_buf = NULL;
 
   qlog_reg_buf = qlog_register_pool_find_cache(key, reg);
 
   if (!qlog_reg_buf) {
-    qlog_reg_buf = qlog_register_pool_find_list(key, reg);
+    qlog_register_node_t *root = qlog_register_pool.list[key].root;
+    qlog_reg_buf = qlog_register_node_find(root, reg);
     qlog_register_pool_cache_insert(key, qlog_reg_buf);
     assert(qlog_reg_buf);
 
@@ -185,39 +167,29 @@ static void qlog_register_cache_init(size_t idx) {
   }
 }
 
-qlog_register_buf_t *qlog_register_buf_init(size_t key, qubit_t qubits,
-                                            reg_t id) {
-  qlog_register_buf_t *new_qlog_buffer;
-  new_qlog_buffer =
-      (qlog_register_buf_t *)calloc(1, sizeof(qlog_register_buf_t));
-  assert(new_qlog_buffer);
-
-  new_qlog_buffer->qlog = qlog_init(qubits, id);
-  assert(new_qlog_buffer->qlog);
-
-  qlog_register_buf_list_t *qlog_reg_list = &qlog_register_pool.list[key];
-
-  if (!qlog_reg_list->regs) {
-    qlog_reg_list->regs = new_qlog_buffer;
-    qlog_reg_list->last = new_qlog_buffer;
-  } else {
-    qlog_reg_list->last->next = new_qlog_buffer;
-    qlog_reg_list->last = new_qlog_buffer;
-  }
-
-  qlog_register_pool_cache_insert(key, new_qlog_buffer);
-
-  return new_qlog_buffer;
-}
-
 void qlog_register_pool_init() {
   for (size_t i = 0; i < IMPORTER_FUNNEL; ++i) {
     qlog_register_cache_init(i);
   }
 }
 
+qlog_register_node_t *qlog_register_init(reg_t reg, qubit_t qubits,
+                                         size_t key) {
+  assert(reg > 0);
+
+  qlog_register_node_t **root = &qlog_register_pool.list[key].root;
+
+  qlog_register_node_t *new_qlog_buffer =
+      qlog_register_node_init(root, reg, qubits);
+  assert(new_qlog_buffer && *root);
+
+  qlog_register_pool_cache_insert(key, new_qlog_buffer);
+
+  return new_qlog_buffer;
+}
+
 void qlog_register_handle_input(size_t key, block_t *block) {
-  qlog_register_buf_t *qlog_register_buf = NULL;
+  qlog_register_node_t *qlog_register_buf = NULL;
 
   if (block->type != BLOCK_QLOG_CREATE) {
     qlog_register_buf = qlog_register_pool_find(key, block->reg);
@@ -237,11 +209,8 @@ void qlog_register_handle_input(size_t key, block_t *block) {
     break;
   case BLOCK_QLOG_CREATE:
     assert(sizeof(bitmask_t) == (sizeof(reg_t)));
-    reg_t reg = block->qubit_bitmask;
-
-    qlog_register_buf = qlog_register_buf_init(key, block->size, reg);
-
-    assert(qlog_register_buf);
+    qlog_register_init(block->qubit_bitmask, block->size, key);
+    assert(qlog_register_pool.list[key].root);
     break;
   default:
     assert(0);
