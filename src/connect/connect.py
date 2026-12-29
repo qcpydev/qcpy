@@ -47,16 +47,9 @@ class Connect:
         """
         self.bootargs.append("Y" if self.gpu_enabled else "N")
 
-        # boots qcpy_core and quack_core, only the first call per process does
         self.qcpy_connect.boot(self.bootargs)
-
-        # every quantum circuit is a Log: one page aligned block log each
         self.Log = self.qcpy_connect.Log
-
-        # every gate method is a Gate: called straight in C, no python frame
         self.Gate = self.qcpy_connect.Gate
-
-        # circuits with logged gates, flushed at interpreter exit
         self.__live_circuits = weakref.WeakSet()
         atexit.register(self.flush_all)
 

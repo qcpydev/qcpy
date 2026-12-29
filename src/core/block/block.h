@@ -12,7 +12,7 @@
 // This all is going to go besides shared_mem
 #define IMPORT_MAX_SIZE (uint64_t)64
 
-#define IMPORTER_FUNNEL 8u
+#define IMPORTER_FUNNEL 4u
 
 #define QCPY_IMPORT "/qcpy_import"
 #define PORT_IMPORT_SEM "/port_import_sem"
@@ -123,12 +123,12 @@ typedef enum {
   QUEUE_STATUS_DEQUEUED
 } buffer_queue_status_e;
 
-#define BLOCK_QUEUE_SIZE 4096u
+#define BLOCK_QUEUE_SIZE ((4096u) * 10u)
 #define BLOCK_QUEUE_IDX_MAX (BLOCK_QUEUE_SIZE - 1u)
 #define BLOCK_QUEUE_GET_IDX(idx) ((idx) & (BLOCK_QUEUE_IDX_MAX))
 #define CACHE_LINE_SIZE 64
 
-#define BLOCK_QUEUES_TOTAL 8u
+#define BLOCK_QUEUES_TOTAL 4u
 
 #define BLOCK_FULL_SLEEP (200)
 

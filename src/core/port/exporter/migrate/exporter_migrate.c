@@ -95,14 +95,12 @@ static bool exporter_migrate_single_work(qlog_node_t **qlog_nodes,
 
   for (uint32_t i = 0; i < size; ++i) {
     if (qlog_nodes[i] && (!qlog_nodes[i]->up && !qlog_nodes[i]->down)) {
-      assert(qlog_nodes[i]->qlog_entry);
       single_work = true;
 
-      assert(qlog_nodes[i]->qlog_entry);
       exporter_migrate_enqueue_single(exporter_migrate,
-                                      qlog_nodes[i]->qlog_entry, i);
+                                      &qlog_nodes[i]->qlog_entry, i);
       qlog_node_t *node = qlog_nodes[i];
-      qlog_entry_t *entry = qlog_nodes[i]->qlog_entry;
+      qlog_entry_t *entry = &qlog_nodes[i]->qlog_entry;
 
       qlog_nodes[i] = qlog_nodes[i]->next;
 
