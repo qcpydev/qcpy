@@ -5,7 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef qlog_entry_t *(*qlog_entry_known_gate_func)(qlog_entry_init_params_t *);
+typedef qlog_entry_t *(*qlog_entry_known_gate_func)(qlog_entry_t *,
+                                                    qlog_entry_init_params_t *);
 
 const qlog_entry_known_gate_func qlog_entry_known_gate_funcs[GATE_MAX] = {
     [GATE_HADAMARD] = qlog_entry_init_hadamard_gate,
@@ -14,9 +15,8 @@ const qlog_entry_known_gate_func qlog_entry_known_gate_funcs[GATE_MAX] = {
     [GATE_CX] = qlog_entry_init_cx_gate,
 };
 
-qlog_entry_t *qlog_entry_init(uint64_t id, block_t *block) {
-  qlog_entry_t *qlog_entry = (qlog_entry_t *)malloc(sizeof(qlog_entry_t));
-
+qlog_entry_t *qlog_entry_init(qlog_entry_t *qlog_entry, uint64_t id,
+                              block_t *block) {
   qlog_entry->entry_id = id;
   qlog_entry->qubit_bitmask = block->qubit_bitmask;
   qlog_entry->controlled_bitmask = block->controlled_bitmask;
@@ -35,25 +35,6 @@ qlog_entry_t *qlog_entry_init(uint64_t id, block_t *block) {
   qlog_entry->gate_name = (base_gate_e)block->gate;
   qlog_entry->gate_type = (base_type_e)block->type;
   qlog_entry->qubit_count = block->qubits;
-
-  qubit_t qubit_min = QLOG_MAX_QUBITS;
-  qubit_t qubit_max = 0;
-
-  bitmask_t i = 1;
-  qubit_t qubit = 0;
-  while (i < BLOCK_BITMASK_MAX) {
-    if (i & qlog_entry->qubit_bitmask) {
-      qubit_min = QLOG_ENTRY_MIN_QUBIT(qubit_min, qubit);
-      qubit_max = QLOG_ENTRY_MAX_QUBIT(qubit_max, qubit);
-    }
-
-    qubit += 1;
-    i <<= 1;
-  }
-
-  qlog_entry->min_qubit = qubit_min;
-  qlog_entry->max_qubit = qubit_max;
-
   qlog_entry->inverted = block->inverted;
 
   return qlog_entry;
@@ -235,74 +216,77 @@ qlog_entry_init_known_gate(qlog_entry_init_params_t *qlog_params) {
   return qlog_entry;
 }
 
-static qlog_entry_t *qlog_entry_init_base(qubit_t *qubits, qubit_t qubit_count,
-                                          base_gate_e gate, base_type_e type) {
-  qlog_entry_t *qlog_entry = (qlog_entry_t *)malloc(sizeof(qlog_entry_t));
-  memset(qlog_entry, 0, sizeof(qlog_entry_t));
+static void qlog_entry_init_base(qlog_entry_t *qlog_entry, qubit_t *qubits,
+                                 qubit_t qubit_count, base_gate_e gate,
+                                 base_type_e type) {
   assert(qlog_entry);
+  memset(qlog_entry, 0, sizeof(qlog_entry_t));
 
   qlog_entry->qubit_bitmask = base_create_qubit_bitmask(qubits, qubit_count);
   qlog_entry->gate_name = gate;
   qlog_entry->gate_type = type;
   qlog_entry->entry_id = QLOG_ENTRY_DUMMY_ID;
   qlog_entry->qubit_count = qubit_count;
-
-  return qlog_entry;
 }
 
 qlog_entry_t *
-qlog_entry_init_hadamard_gate(qlog_entry_init_params_t *qlog_params) {
-  assert(qlog_params);
+qlog_entry_init_hadamard_gate(qlog_entry_t *qlog_entry,
+                              qlog_entry_init_params_t *qlog_params) {
+  assert(qlog_entry && qlog_params);
 
-  qlog_entry_t *qlog_entry =
-      qlog_entry_init_base(qlog_params->qubits, qlog_params->qubit_count,
-                           GATE_HADAMARD, TYPE_SINGLE);
-
-  return qlog_entry;
-}
-
-qlog_entry_t *qlog_entry_init_t_gate(qlog_entry_init_params_t *qlog_params) {
-  assert(qlog_params);
-
-  qlog_entry_t *qlog_entry = qlog_entry_init_base(
-      qlog_params->qubits, qlog_params->qubit_count, GATE_T, TYPE_SINGLE);
+  qlog_entry_init_base(qlog_entry, qlog_params->qubits,
+                       qlog_params->qubit_count, GATE_HADAMARD, TYPE_SINGLE);
 
   return qlog_entry;
 }
 
-qlog_entry_t *qlog_entry_init_tdg_gate(qlog_entry_init_params_t *qlog_params) {
-  assert(qlog_params);
-  qlog_entry_t *qlog_entry = qlog_entry_init_base(
-      qlog_params->qubits, qlog_params->qubit_count, GATE_TDG, TYPE_SINGLE);
+qlog_entry_t *qlog_entry_init_t_gate(qlog_entry_t *qlog_entry,
+                                     qlog_entry_init_params_t *qlog_params) {
+  assert(qlog_entry && qlog_params);
+
+  qlog_entry_init_base(qlog_entry, qlog_params->qubits,
+                       qlog_params->qubit_count, GATE_T, TYPE_SINGLE);
+
   return qlog_entry;
 }
-qlog_entry_t *qlog_entry_init_rz_gate(qlog_entry_init_params_t *qlog_params) {
-  assert(qlog_params);
 
-  qlog_entry_t *qlog_entry = qlog_entry_init_base(
-      qlog_params->qubits, qlog_params->qubit_count, GATE_RZ, TYPE_SINGLE);
+qlog_entry_t *qlog_entry_init_tdg_gate(qlog_entry_t *qlog_entry,
+                                       qlog_entry_init_params_t *qlog_params) {
+  assert(qlog_entry && qlog_params);
+  qlog_entry_init_base(qlog_entry, qlog_params->qubits,
+                       qlog_params->qubit_count, GATE_TDG, TYPE_SINGLE);
+  return qlog_entry;
+}
+qlog_entry_t *qlog_entry_init_rz_gate(qlog_entry_t *qlog_entry,
+                                      qlog_entry_init_params_t *qlog_params) {
+  assert(qlog_entry && qlog_params);
+
+  qlog_entry_init_base(qlog_entry, qlog_params->qubits,
+                       qlog_params->qubit_count, GATE_RZ, TYPE_SINGLE);
 
   qlog_entry->theta = qlog_params->theta;
 
   return qlog_entry;
 }
 
-qlog_entry_t *qlog_entry_init_rx_gate(qlog_entry_init_params_t *qlog_params) {
-  assert(qlog_params);
+qlog_entry_t *qlog_entry_init_rx_gate(qlog_entry_t *qlog_entry,
+                                      qlog_entry_init_params_t *qlog_params) {
+  assert(qlog_entry && qlog_params);
 
-  qlog_entry_t *qlog_entry = qlog_entry_init_base(
-      qlog_params->qubits, qlog_params->qubit_count, GATE_RX, TYPE_SINGLE);
+  qlog_entry_init_base(qlog_entry, qlog_params->qubits,
+                       qlog_params->qubit_count, GATE_RX, TYPE_SINGLE);
 
   qlog_entry->theta = qlog_params->theta;
 
   return qlog_entry;
 }
 
-qlog_entry_t *qlog_entry_init_cx_gate(qlog_entry_init_params_t *qlog_params) {
-  assert(qlog_params);
+qlog_entry_t *qlog_entry_init_cx_gate(qlog_entry_t *qlog_entry,
+                                      qlog_entry_init_params_t *qlog_params) {
+  assert(qlog_entry && qlog_params);
 
-  qlog_entry_t *qlog_entry = qlog_entry_init_base(
-      qlog_params->qubits, qlog_params->qubit_count, GATE_CX, TYPE_CONTROLLED);
+  qlog_entry_init_base(qlog_entry, qlog_params->qubits,
+                       qlog_params->qubit_count, GATE_CX, TYPE_CONTROLLED);
 
   qlog_entry->controlled_bitmask = base_create_qubit_bitmask(
       qlog_params->controls, qlog_params->controlled_count);

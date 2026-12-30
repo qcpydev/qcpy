@@ -23,11 +23,11 @@ qlog_graph_t *qlog_graph_init(qubit_t size) {
   return qlog_graph;
 }
 
-void qlog_graph_append(qlog_graph_t *qlog_graph, qlog_entry_t *qlog_entry) {
-  assert(qlog_graph && qlog_entry);
-  bitmask_t qubit_bitmask = qlog_entry->qubit_bitmask;
+void qlog_graph_append(qlog_graph_t *qlog_graph, block_t *block) {
+  assert(qlog_graph);
+  bitmask_t qubit_bitmask = block->qubit_bitmask;
   bitmask_t get_qubit = 1;
-  qubit_t qbt_count = qlog_entry->qubit_count;
+  qubit_t qbt_count = block->qubits;
 
   qubit_t i = 0;
   int last_seen = -1;
@@ -35,7 +35,7 @@ void qlog_graph_append(qlog_graph_t *qlog_graph, qlog_entry_t *qlog_entry) {
   while (i < QLOG_MAX_QUBITS && qbt_count != 0) {
     if (get_qubit & qubit_bitmask) {
       qlog_node_t *qlog_node =
-          qlog_node_init(qlog_entry, qlog_graph->total_node_count, i, false);
+          qlog_node_init(block, qlog_graph->total_node_count, i, false);
       assert(qlog_node);
 
       if (!qlog_graph->nodes[i]) {
@@ -47,9 +47,8 @@ void qlog_graph_append(qlog_graph_t *qlog_graph, qlog_entry_t *qlog_entry) {
         qlog_graph->nodes_last[i] = qlog_graph->nodes_last[i]->next;
       }
 
-      if (((qlog_entry->controlled_bitmask > 0 &&
-            qlog_entry->target_bitmask > 0) ||
-           qlog_entry->qubit_count > 1) &&
+      if (((block->controlled_bitmask > 0 && block->target_bitmask > 0) ||
+           block->qubits > 1) &&
           last_seen != -1) {
 
         qlog_graph->nodes_last[last_seen]->down = qlog_graph->nodes_last[i];
@@ -220,7 +219,7 @@ void qlog_graph_insert(qlog_graph_t *qlog_graph, qlog_node_t *qlog_node,
           qlog_graph_insert_get_iter_qubit(qlog_node, qubit);
 
       qlog_node_t *to_insert =
-          qlog_node_init(qlog_entry, qlog_graph->total_node_count, qubit, true);
+          qlog_node_init(NULL, qlog_graph->total_node_count, qubit, true);
 
       qlog_graph_stitch_node(curr_node, to_insert, curr_node->next);
     }
@@ -231,5 +230,3 @@ void qlog_graph_insert(qlog_graph_t *qlog_graph, qlog_node_t *qlog_node,
   ++qlog_graph->total_node_count;
   ++qlog_graph->node_count;
 }
-
-void qlog_graph_flush(qlog_graph_t *qlog_graph);

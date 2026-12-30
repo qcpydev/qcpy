@@ -55,7 +55,9 @@ typedef enum {
   QLOG_ENTRY_FAILED_QUBIT_FLAGS
 } qlog_entry_error_e;
 
-qlog_entry_t *qlog_entry_init(uint64_t id, block_t *block);
+qlog_entry_t *qlog_entry_init(qlog_entry_t *qlog_entry, uint64_t id,
+                              block_t *block);
+
 uint64_t qlog_entry_qubit_set_flags(uint8_t *qubits, uint8_t count);
 uint8_t *qlog_entry_deconstruct_qubits(qlog_entry_t *qlog_entry);
 void qlog_entry_delete(qlog_entry_t *qlog_entry);
@@ -85,19 +87,22 @@ typedef struct qlog_entry_init_params_s {
 } qlog_entry_init_params_t;
 
 qlog_entry_t *
-qlog_entry_init_hadamard_gate(qlog_entry_init_params_t *qlog_entry_params);
+qlog_entry_init_hadamard_gate(qlog_entry_t *qlog_entry,
+                              qlog_entry_init_params_t *qlog_params);
 
-qlog_entry_t *
-qlog_entry_init_t_gate(qlog_entry_init_params_t *qlog_entry_params);
+qlog_entry_t *qlog_entry_init_t_gate(qlog_entry_t *qlog_entry,
+                                     qlog_entry_init_params_t *qlog_params);
 
-qlog_entry_t *
-qlog_entry_init_tdg_gate(qlog_entry_init_params_t *qlog_entry_params);
+qlog_entry_t *qlog_entry_init_tdg_gate(qlog_entry_t *qlog_entry,
+                                       qlog_entry_init_params_t *qlog_params);
 
-qlog_entry_t *
-qlog_entry_init_cx_gate(qlog_entry_init_params_t *qlog_entry_params);
+qlog_entry_t *qlog_entry_init_cx_gate(qlog_entry_t *qlog_entry,
+                                      qlog_entry_init_params_t *qlog_params);
 
-qlog_entry_t *qlog_entry_init_rz_gate(qlog_entry_init_params_t *qlog_params);
+qlog_entry_t *qlog_entry_init_rz_gate(qlog_entry_t *qlog_entry,
+                                      qlog_entry_init_params_t *qlog_params);
 
-qlog_entry_t *qlog_entry_init_rx_gate(qlog_entry_init_params_t *qlog_params);
+qlog_entry_t *qlog_entry_init_rx_gate(qlog_entry_t *qlog_entry,
+                                      qlog_entry_init_params_t *qlog_params);
 
 #endif // QLOG_ENTRY_H

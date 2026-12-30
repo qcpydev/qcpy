@@ -151,7 +151,7 @@ static void *qlog_thread_pool_cleaner(void *idx) {
 
     if (qlog_cleaner->qlog->entry_count % QUBIT_MAX_SIZE == 0 &&
         qlog_cleaner->qlog->entry_count != 0) {
-      qlog_flush_handler(qlog_cleaner->qlog, 100);
+      // qlog_flush_handler(qlog_cleaner->qlog, 100);
     }
 
     free(qlog_cleaner);
@@ -184,10 +184,10 @@ qlog_clean_item_t *qlog_clean_item_init(qlog_t *qlog) {
   return qlog_clean_item;
 }
 
-static void qlog_clean_append(size_t key, qlog_t *qlog) {
+static void qlog_clean_append(qlog_clean_item_t *qlog_clean_item, size_t key,
+                              qlog_t *qlog) {
   assert(key < IMPORTER_FUNNEL && qlog);
 
-  qlog_clean_item_t *qlog_clean_item = qlog_clean_item_init(qlog);
   assert(qlog_clean_item);
 
   if (!qlog_thread_pool.cleaner[key].queue.items) {
@@ -209,9 +209,11 @@ void qlog_clean_try_send_async(qlog_t *qlog) {
   size_t key = qlog->id % IMPORTER_FUNNEL;
   assert(key < IMPORTER_FUNNEL);
 
+  qlog_clean_item_t *qlog_clean_item = qlog_clean_item_init(qlog);
+
   pthread_mutex_lock(&qlog_thread_pool.cleaner[key].lock);
 
-  qlog_clean_append(key, qlog);
+  qlog_clean_append(qlog_clean_item, key, qlog);
   pthread_cond_signal(&qlog_thread_pool.cleaner[key].cond);
 
   pthread_mutex_unlock(&qlog_thread_pool.cleaner[key].lock);

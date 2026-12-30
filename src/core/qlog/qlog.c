@@ -145,7 +145,7 @@ void qlog_add_to_backlog(qlog_t *qlog, block_t *block) {
 
   pthread_mutex_unlock(&qlog->backlog.lock);
 
-  if (empty) {
+  if (qlog->backlog.count >= QUBIT_MAX_SIZE) {
     qlog_clean_try_send_async(qlog);
   }
 }
@@ -168,12 +168,10 @@ void qlog_backlog_handler_int(qlog_t *qlog) {
   qlog_entry_t *qlog_entry = NULL;
 
   while (*items_in_backlog > 0) {
-    block_t block = backlog_item->block;
-    qlog_entry = qlog_entry_init(qlog->entry_count, &block);
-
-    qlog_graph_append(qlog->graph, qlog_entry);
-    qlog_print_append(&qlog->printer, block.qubit_bitmask, block.target_bitmask,
-                      block.gate);
+    block_t *block = &backlog_item->block;
+    qlog_graph_append(qlog->graph, block);
+    qlog_print_append(&qlog->printer, block->qubit_bitmask,
+                      block->target_bitmask, block->gate);
 
     *items_in_backlog -= 1;
 
