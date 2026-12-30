@@ -7,9 +7,7 @@ from ...connect.port_entry import QuantumGates
 from ..cd import CircuitDrawing
 
 from ..error import (
-    InvalidGateInsertError,
     InvalidQubitPrepError,
-    QubitsToApplyInvalidTypeError,
 )
 
 
@@ -128,6 +126,9 @@ class QuantumCircuit(qcpy_connect.Log):
             int: Number of possible output states.
         """
         return 0
+
+    def __del__(self) -> None:
+        pass
 
     def set(self, circuit) -> None:
         """Sets the current state to a given one.

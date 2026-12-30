@@ -10,7 +10,7 @@
 qlog_scheduler_t qlog_scheduler;
 
 #define QLOG_SCHED_WORKER_THREAD -20
-#define QLOG_SCHED_BACKGROUND_THREAD -20
+#define QLOG_SCHED_BACKGROUND_THREAD -10
 
 void qlog_scheduler_set_cpu_affis() {
   size_t num_cpus = sysconf(_SC_NPROCESSORS_ONLN);
