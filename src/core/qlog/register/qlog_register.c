@@ -221,13 +221,10 @@ static void qlog_register_delete(block_t *block, size_t key) {
 
   qlog_register_node_t **root = &qlog_register_pool.list[key].root;
 
-  qlog_register_node_t *qlog_reg_node =
-      qlog_register_node_avl_remove(root, block->reg);
-  assert(qlog_reg_node);
+  qlog_t *qlog = qlog_register_node_avl_remove(root, block->reg);
+  assert(qlog);
 
-  qlog_delete_send_async(qlog_reg_node->qlog);
-
-  free(qlog_reg_node);
+  qlog_delete_send_async(qlog);
 }
 
 void qlog_register_handle_input(size_t key, block_t *block) {

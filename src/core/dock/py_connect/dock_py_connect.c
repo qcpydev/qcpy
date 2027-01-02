@@ -515,6 +515,15 @@ static PyObject *py_connect_log_state(py_connect_log_t *self,
   Py_RETURN_NONE;
 }
 
+static PyObject *py_connect_log_delete(py_connect_log_t *self,
+                                       PyObject *Py_UNUSED(ignored)) {
+
+  dock_logger_flush(&self->dock_logger);
+  dock_delete_qc(self->dock_logger.reg);
+
+  Py_RETURN_NONE;
+}
+
 static PyObject *py_connect_log_print(py_connect_log_t *self,
                                       PyObject *Py_UNUSED(ignored)) {
   if (py_connect_log_check_init(self) < 0) {
@@ -548,6 +557,10 @@ static PyMethodDef py_connect_log_methods[] = {
      METH_FASTCALL, "Logs one gate acting on every qubit given."},
     {"_flush", (PyCFunction)py_connect_log_flush, METH_NOARGS,
      "Sends every logged block to qcpy_core."},
+    {"_delete", (PyCFunction)py_connect_log_delete, METH_NOARGS,
+     "Sends a delete message to qcpy_core, to delete all metadata that the qc "
+     "relies on."},
+
     {"_state", (PyCFunction)py_connect_log_state, METH_NOARGS,
      "Flushes, then requests the state of the quantum circuit."},
     {"_print", (PyCFunction)py_connect_log_print, METH_NOARGS,
