@@ -121,7 +121,6 @@ qlog_register_node_t *qlog_register_node_find(qlog_register_node_t *root,
                                               reg_t reg) {
   assert(root);
   qlog_register_node_t *qlog_reg_node = qlog_register_node_find_int(root, reg);
-  assert(qlog_reg_node);
   return qlog_reg_node;
 }
 
@@ -141,4 +140,72 @@ qlog_register_node_t *qlog_register_node_init(qlog_register_node_t **root,
   assert(qlog_register_node_find(*root, reg));
 
   return qlog_reg_node;
+}
+
+static qlog_register_node_t *
+qlog_register_node_find_remove(qlog_register_node_t *root, reg_t reg) {
+  assert(root);
+
+  if (root->qlog->id == reg) {
+    if (root->left) {
+      root = root->left;
+    } else if (root->right) {
+      root = root->right;
+    }
+
+    return root;
+  }
+
+  qlog_register_node_t *find_parent = root;
+  qlog_register_node_t *get_node = NULL;
+
+  while (find_parent) {
+    if (find_parent->left && find_parent->left->qlog->id == reg) {
+      get_node = find_parent->left;
+
+      if (find_parent->left->left) {
+        find_parent->left = find_parent->left->left;
+      } else if (find_parent->left->right) {
+        find_parent->left = find_parent->left->right;
+      }
+
+      break;
+    } else if (find_parent->right && find_parent->right->qlog->id == reg) {
+      get_node = find_parent->right;
+
+      if (find_parent->right->left) {
+        find_parent->left = find_parent->left->left;
+      } else if (find_parent->right->right) {
+        find_parent->right = find_parent->right->right;
+      }
+
+      break;
+    }
+
+    if (reg < find_parent->qlog->id) {
+      find_parent = find_parent->left;
+    } else {
+      find_parent = find_parent->right;
+    }
+  }
+
+  assert(get_node);
+  return get_node;
+}
+
+qlog_register_node_t *qlog_register_node_avl_remove(qlog_register_node_t **root,
+                                                    reg_t reg) {
+  assert(*root);
+  assert(reg != 0);
+
+  qlog_register_node_t *qlog_register_node =
+      qlog_register_node_find_remove(*root, reg);
+
+  assert(qlog_register_node);
+  assert(!qlog_register_node_find(*root, reg));
+
+  qlog_register_node->left = NULL;
+  qlog_register_node->right = NULL;
+
+  return qlog_register_node;
 }

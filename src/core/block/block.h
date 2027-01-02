@@ -66,7 +66,8 @@ typedef enum : uint8_t {
   BLOCK_CLOG_ENTRY,  // clog (classical gate) entry
   BLOCK_FLUSH_ENTRY, // flush queue signal
   BLOCK_PRINT_ENTRY, // prints quantum circuit
-  BLOCK_QLOG_CREATE  // creates a qlog
+  BLOCK_QLOG_CREATE, // creates a qlog
+  BLOCK_QLOG_DELETE  // delete a qlog
 } block_type_e;
 
 #ifdef __cplusplus

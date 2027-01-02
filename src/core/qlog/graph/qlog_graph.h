@@ -40,4 +40,5 @@ void qlog_graph_insert(qlog_graph_t *qlog_graph, qlog_node_t *qlog_node,
 
 void qlog_graph_flush(qlog_graph_t *qlog_graph);
 
+bool qlog_graph_delete_handler(qlog_graph_t *qlog_graph);
 #endif

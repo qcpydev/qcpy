@@ -230,3 +230,30 @@ void qlog_graph_insert(qlog_graph_t *qlog_graph, qlog_node_t *qlog_node,
   ++qlog_graph->total_node_count;
   ++qlog_graph->node_count;
 }
+
+bool qlog_graph_delete_handler(qlog_graph_t *qlog_graph) {
+  assert(qlog_graph);
+  size_t counter = 0;
+
+  qlog_node_t **nodes = qlog_graph->nodes;
+  bool work_done = true;
+
+  while (work_done && counter <= QLOG_DELETE_BATCH) {
+    work_done = false;
+
+    for (size_t i = 0; i < qlog_graph->size; ++i) {
+      qlog_node_t *node = nodes[i];
+
+      while (node && counter <= QLOG_DELETE_BATCH) {
+        qlog_graph_delete_node(nodes, i);
+        work_done = true;
+
+        assert(qlog_graph->node_count != 0);
+        --qlog_graph->node_count;
+        ++counter;
+      }
+    }
+  }
+
+  return qlog_graph->node_count == 0;
+}

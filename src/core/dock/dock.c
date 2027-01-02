@@ -119,16 +119,17 @@ static void dock_run_quack_boot() {
 
 void dock_run_boot() {
   dock_setup_global_shared_mem();
-
   dock_run_qcpy_core_boot();
   dock_run_quack_boot();
 }
 
-void dock_create_random_id(block_t *block) {
+void dock_create_block_id(block_t *block) {
   getrandom(&block->qubit_bitmask, sizeof(size_t), 0);
-  size_t work_order_current =
-      atomic_fetch_add_explicit(&work_order_id, 1, memory_order_release);
-  block->qubit_bitmask = work_order_current;
+
+  size_t block_work_id =
+      atomic_fetch_add_explicit(&work_order_id, 1, memory_order_relaxed);
+
+  block->qubit_bitmask = block_work_id;
 }
 
 void dock_get_qc_print(reg_t flush_reg) {
@@ -137,7 +138,7 @@ void dock_get_qc_print(reg_t flush_reg) {
   temp_block->reg = flush_reg;
   temp_block->type = BLOCK_PRINT_ENTRY;
 
-  dock_create_random_id(temp_block);
+  dock_create_block_id(temp_block);
   block_enqueue(block_buffer_global_queues, temp_block);
 }
 
@@ -146,7 +147,7 @@ void dock_get_qc_state(reg_t flush_reg) {
   temp_block.reg = flush_reg;
   temp_block.type = BLOCK_FLUSH_ENTRY;
 
-  dock_create_random_id(&temp_block);
+  dock_create_block_id(&temp_block);
   block_enqueue(block_buffer_global_queues, &temp_block);
 
   // TODO: await for unique rand id to be stored back into the exporter data,
@@ -162,7 +163,7 @@ size_t dock_create_qc(qubit_t qubits) {
   temp_block.type = BLOCK_QLOG_CREATE;
   temp_block.size = qubits;
 
-  dock_create_random_id(&temp_block);
+  dock_create_block_id(&temp_block);
   temp_block.reg = temp_block.qubit_bitmask;
   block_enqueue(block_buffer_global_queues, &temp_block);
 
@@ -172,6 +173,14 @@ size_t dock_create_qc(qubit_t qubits) {
 void dock_add(block_t *block) {
   block->type = BLOCK_QLOG_ENTRY;
   block_enqueue(block_buffer_global_queues, block);
+}
+
+void dock_delete_qc(reg_t reg) {
+  assert(reg != 0);
+  block_t block = {0};
+  block.type = BLOCK_QLOG_DELETE;
+  block.reg = reg;
+  block_enqueue(block_buffer_global_queues, &block);
 }
 
 void dock_add_arr(block_t *blocks, size_t size) {

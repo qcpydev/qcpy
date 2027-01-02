@@ -1,10 +1,10 @@
 #include <dock_py_connect.h>
 
 #include <assert.h>
-#include <limits.h>
 #include <base.h>
 #include <dock.h>
 #include <dock_logger.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -187,18 +187,60 @@ static long long py_connect_buffer_get(const Py_buffer *view, char format,
   const char *item = (const char *)view->buf + i * view->strides[0];
 
   switch (format) {
-  case 'b': return *(const signed char *)item;
-  case 'B': return *(const unsigned char *)item;
-  case 'h': { short v; memcpy(&v, item, sizeof(v)); return v; }
-  case 'H': { unsigned short v; memcpy(&v, item, sizeof(v)); return v; }
-  case 'i': { int v; memcpy(&v, item, sizeof(v)); return v; }
-  case 'I': { unsigned int v; memcpy(&v, item, sizeof(v)); return v; }
-  case 'l': { long v; memcpy(&v, item, sizeof(v)); return v; }
-  case 'q': { long long v; memcpy(&v, item, sizeof(v)); return v; }
-  case 'n': { Py_ssize_t v; memcpy(&v, item, sizeof(v)); return v; }
-  case 'L': { unsigned long v; memcpy(&v, item, sizeof(v)); return v > LLONG_MAX ? -1 : (long long)v; }
-  case 'Q': { unsigned long long v; memcpy(&v, item, sizeof(v)); return v > LLONG_MAX ? -1 : (long long)v; }
-  case 'N': { size_t v; memcpy(&v, item, sizeof(v)); return v > LLONG_MAX ? -1 : (long long)v; }
+  case 'b':
+    return *(const signed char *)item;
+  case 'B':
+    return *(const unsigned char *)item;
+  case 'h': {
+    short v;
+    memcpy(&v, item, sizeof(v));
+    return v;
+  }
+  case 'H': {
+    unsigned short v;
+    memcpy(&v, item, sizeof(v));
+    return v;
+  }
+  case 'i': {
+    int v;
+    memcpy(&v, item, sizeof(v));
+    return v;
+  }
+  case 'I': {
+    unsigned int v;
+    memcpy(&v, item, sizeof(v));
+    return v;
+  }
+  case 'l': {
+    long v;
+    memcpy(&v, item, sizeof(v));
+    return v;
+  }
+  case 'q': {
+    long long v;
+    memcpy(&v, item, sizeof(v));
+    return v;
+  }
+  case 'n': {
+    Py_ssize_t v;
+    memcpy(&v, item, sizeof(v));
+    return v;
+  }
+  case 'L': {
+    unsigned long v;
+    memcpy(&v, item, sizeof(v));
+    return v > LLONG_MAX ? -1 : (long long)v;
+  }
+  case 'Q': {
+    unsigned long long v;
+    memcpy(&v, item, sizeof(v));
+    return v > LLONG_MAX ? -1 : (long long)v;
+  }
+  case 'N': {
+    size_t v;
+    memcpy(&v, item, sizeof(v));
+    return v > LLONG_MAX ? -1 : (long long)v;
+  }
   default:
     assert(!"unhandled buffer format");
     return -1;
@@ -282,7 +324,8 @@ static PyObject *py_connect_log_append_qubits(py_connect_log_t *self,
   }
 
   if (!PyList_CheckExact(obj) && !PyTuple_CheckExact(obj) &&
-      PyObject_CheckBuffer(obj) && py_connect_log_append_buffer(self, gate, obj)) {
+      PyObject_CheckBuffer(obj) &&
+      py_connect_log_append_buffer(self, gate, obj)) {
     if (PyErr_Occurred()) {
       return NULL;
     }
@@ -290,8 +333,8 @@ static PyObject *py_connect_log_append_qubits(py_connect_log_t *self,
     Py_RETURN_NONE;
   }
 
-  PyObject *seq =
-      PySequence_Fast(obj, "qubits_to_apply must be an int or an iterable of ints");
+  PyObject *seq = PySequence_Fast(
+      obj, "qubits_to_apply must be an int or an iterable of ints");
 
   if (!seq) {
     return NULL;
@@ -443,9 +486,9 @@ static PyObject *py_connect_log_add_multi(py_connect_log_t *self,
     return NULL;
   }
 
-  PyObject *res = py_connect_log_append_multi(
-      self, gate, control_count, PySequence_Fast_ITEMS(seq),
-      PySequence_Fast_GET_SIZE(seq));
+  PyObject *res = py_connect_log_append_multi(self, gate, control_count,
+                                              PySequence_Fast_ITEMS(seq),
+                                              PySequence_Fast_GET_SIZE(seq));
 
   Py_DECREF(seq);
   return res;
@@ -650,7 +693,6 @@ static PyObject *py_connect_gate_vectorcall(py_connect_gate_t *gate,
     }
   }
 
-  /* params past the qubits (theta, ...) are accepted, not sent yet */
   if (!gate->qubit_count) {
     return py_connect_log_append_qubits(self, gate->gate, bound[0]);
   }
@@ -661,15 +703,15 @@ static PyObject *py_connect_gate_vectorcall(py_connect_gate_t *gate,
 
 static PyObject *py_connect_gate_new(PyTypeObject *type, PyObject *args,
                                      PyObject *kwds) {
-  static char *kwlist[] = {"func",  "gate",     "control_count",
-                           "qubit_count", "names", "defaults", NULL};
+  static char *kwlist[] = {"func",        "gate",  "control_count",
+                           "qubit_count", "names", "defaults",
+                           NULL};
   PyObject *func, *gate_obj, *names, *defaults;
   int control_count, qubit_count;
 
-  if (!PyArg_ParseTupleAndKeywords(args, kwds, "OOiiO!O!", kwlist, &func,
-                                   &gate_obj, &control_count, &qubit_count,
-                                   &PyTuple_Type, &names, &PyTuple_Type,
-                                   &defaults)) {
+  if (!PyArg_ParseTupleAndKeywords(
+          args, kwds, "OOiiO!O!", kwlist, &func, &gate_obj, &control_count,
+          &qubit_count, &PyTuple_Type, &names, &PyTuple_Type, &defaults)) {
     return NULL;
   }
 
@@ -707,15 +749,15 @@ static PyObject *py_connect_gate_new(PyTypeObject *type, PyObject *args,
   }
 
   /* qubits have no defaults, so every gate call names all of them */
-  if (name_count - PyTuple_GET_SIZE(defaults) < (qubit_count ? qubit_count : 1)) {
+  if (name_count - PyTuple_GET_SIZE(defaults) <
+      (qubit_count ? qubit_count : 1)) {
     return PyErr_Format(PyExc_ValueError, "gate qubits cannot have defaults");
   }
 
   if (control_count < 0 ||
       (qubit_count ? control_count >= qubit_count : control_count != 0)) {
-    return PyErr_Format(PyExc_ValueError,
-                        "bad control count %d for %d qubits", control_count,
-                        qubit_count);
+    return PyErr_Format(PyExc_ValueError, "bad control count %d for %d qubits",
+                        control_count, qubit_count);
   }
 
   py_connect_gate_t *self = (py_connect_gate_t *)type->tp_alloc(type, 0);
@@ -759,7 +801,6 @@ static void py_connect_gate_dealloc(py_connect_gate_t *self) {
   Py_TYPE(self)->tp_free((PyObject *)self);
 }
 
-/* qc.h as an attribute (not a call) is an ordinary bound method */
 static PyObject *py_connect_gate_get(PyObject *self, PyObject *obj,
                                      PyObject *Py_UNUSED(type)) {
   return obj ? PyMethod_New(self, obj) : Py_NewRef(self);
@@ -895,8 +936,8 @@ PyMODINIT_FUNC PyInit_qcpy_connect(void) {
 
   if (PyModule_AddObjectRef(module, "Log", (PyObject *)&py_connect_log_type) <
           0 ||
-      PyModule_AddObjectRef(module, "Gate",
-                            (PyObject *)&py_connect_gate_type) < 0 ||
+      PyModule_AddObjectRef(module, "Gate", (PyObject *)&py_connect_gate_type) <
+          0 ||
       PyModule_AddIntConstant(module, "LOG_CAPACITY", DOCK_LOGGER_CAPACITY) <
           0) {
     Py_DECREF(module);

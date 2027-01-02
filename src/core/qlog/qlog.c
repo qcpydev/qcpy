@@ -18,7 +18,7 @@ qlog_t *qlog_init(qubit_t qubits, reg_t reg) {
   qlog->graph = qlog_graph_init(qubits);
   assert(qlog->graph);
 
-  qlog_print_init(&qlog->printer, qubits);
+  // qlog_print_init(&qlog->printer, qubits);
 
   qlog->id = reg;
 
@@ -136,9 +136,9 @@ void qlog_add_to_backlog(qlog_t *qlog, block_t *block) {
     qlog->backlog.last = backlog_item;
   }
 
-  ++(qlog->entry_count);
-  ++(qlog->last_entry_id);
-  ++(qlog->backlog.count);
+  ++qlog->entry_count;
+  ++qlog->last_entry_id;
+  ++qlog->backlog.count;
 
   backlog_item->block = *block;
   assert(qlog->backlog.count > 0 && qlog->backlog.items && qlog->backlog.last);
@@ -146,7 +146,7 @@ void qlog_add_to_backlog(qlog_t *qlog, block_t *block) {
   pthread_mutex_unlock(&qlog->backlog.lock);
 
   if (qlog->backlog.count >= QUBIT_MAX_SIZE) {
-    qlog_clean_try_send_async(qlog);
+    qlog_clean_send_async(qlog);
   }
 }
 
@@ -169,9 +169,10 @@ void qlog_backlog_handler_int(qlog_t *qlog) {
 
   while (*items_in_backlog > 0) {
     block_t *block = &backlog_item->block;
+
     qlog_graph_append(qlog->graph, block);
-    qlog_print_append(&qlog->printer, block->qubit_bitmask,
-                      block->target_bitmask, block->gate);
+    // qlog_print_append(&qlog->printer, block->qubit_bitmask,
+    //                 block->target_bitmask, block->gate);
 
     *items_in_backlog -= 1;
 
@@ -196,4 +197,48 @@ void qlog_backlog_handler(qlog_t *qlog) {
   pthread_mutex_lock(&qlog->backlog.lock);
   qlog_backlog_handler_int(qlog);
   pthread_mutex_unlock(&qlog->backlog.lock);
+}
+
+static bool qlog_delete_backlog_handler(qlog_t *qlog) {
+  assert(qlog);
+  size_t items_deleted = 0;
+
+  qlog_backlog_item_t *qlog_backlog = qlog->backlog.items;
+  qlog_backlog_item_t *item_to_remove = NULL;
+
+  while (qlog_backlog && items_deleted < QLOG_DELETE_BATCH) {
+    item_to_remove = qlog_backlog;
+    qlog_backlog = qlog_backlog->next;
+    qlog_backlog_item_delete(qlog_backlog);
+    ++items_deleted;
+  }
+
+  return qlog->backlog.count == 0;
+}
+
+static bool qlog_delete_structures(qlog_t *qlog) {
+  return qlog_delete_backlog_handler(qlog) &&
+         qlog_graph_delete_handler(qlog->graph);
+}
+
+void qlog_delete_handler(qlog_t *qlog) {
+  assert(qlog);
+  bool ok_to_delete = false;
+
+  pthread_mutex_lock(&qlog->backlog.lock);
+  ok_to_delete = qlog_delete_structures(qlog);
+  pthread_mutex_unlock(&qlog->backlog.lock);
+
+  if (ok_to_delete) {
+    pthread_mutex_destroy(&qlog->backlog.lock);
+    free(qlog);
+    return;
+  }
+
+  qlog_clean_send_delete_async(qlog);
+}
+
+void qlog_delete_send_async(qlog_t *qlog) {
+  assert(qlog);
+  qlog_clean_send_delete_async(qlog);
 }

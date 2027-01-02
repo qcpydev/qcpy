@@ -68,7 +68,8 @@ static qlog_register_node_t *qlog_register_pool_find_cache(size_t key,
   qlog_register_lru_item_t *qlog_reg_lru = qlog_reg_cache_lru->ptr_list;
 
   while (qlog_reg_lru != NULL) {
-    if (qlog_reg_lru->qlog_register_buf->qlog->id == reg) {
+    if (qlog_reg_lru->qlog_register_buf &&
+        qlog_reg_lru->qlog_register_buf->qlog->id == reg) {
       qlog_register_pool_cache_refresh(qlog_reg_lru, qlog_reg_cache_lru);
       return qlog_reg_lru->qlog_register_buf;
     }
@@ -131,6 +132,25 @@ qlog_register_node_t *qlog_register_pool_find(size_t key, reg_t reg) {
   return qlog_reg_buf;
 }
 
+static void qlog_register_cache_remove_entry(size_t key, reg_t reg) {
+  assert(reg != 0);
+  qlog_register_assoc_cache_t *qlog_reg_cache = &qlog_register_pool.cache[key];
+
+  qlog_register_cache_lru_t *qlog_reg_cache_lru =
+      &qlog_reg_cache->sets[reg % QLOG_REG_NUM_SETS];
+
+  qlog_register_lru_item_t *qlog_reg_lru = qlog_reg_cache_lru->ptr_list;
+
+  while (qlog_reg_lru != NULL) {
+    if (qlog_reg_lru->qlog_register_buf->qlog->id == reg) {
+      qlog_reg_lru->qlog_register_buf = NULL;
+      return;
+    }
+
+    qlog_reg_lru = qlog_reg_lru->next;
+  }
+}
+
 static void qlog_register_cache_init(size_t idx) {
   assert(idx < IMPORTER_FUNNEL);
 
@@ -188,12 +208,33 @@ qlog_register_node_t *qlog_register_init(reg_t reg, qubit_t qubits,
   return new_qlog_buffer;
 }
 
+static inline bool qlog_register_is_cacheable(block_t *block) {
+  assert(block);
+  return block->type != BLOCK_QLOG_CREATE && block->type != BLOCK_QLOG_DELETE;
+}
+
+static void qlog_register_delete(block_t *block, size_t key) {
+  assert(key < IMPORTER_FUNNEL);
+  assert(block && block->reg);
+
+  qlog_register_cache_remove_entry(key, block->reg);
+
+  qlog_register_node_t **root = &qlog_register_pool.list[key].root;
+
+  qlog_register_node_t *qlog_reg_node =
+      qlog_register_node_avl_remove(root, block->reg);
+  assert(qlog_reg_node);
+
+  qlog_delete_send_async(qlog_reg_node->qlog);
+
+  free(qlog_reg_node);
+}
+
 void qlog_register_handle_input(size_t key, block_t *block) {
   qlog_register_node_t *qlog_register_buf = NULL;
 
-  if (block->type != BLOCK_QLOG_CREATE) {
+  if (qlog_register_is_cacheable(block)) {
     qlog_register_buf = qlog_register_pool_find(key, block->reg);
-
     assert(qlog_register_buf->qlog->id == block->reg);
   }
 
@@ -211,6 +252,9 @@ void qlog_register_handle_input(size_t key, block_t *block) {
     assert(sizeof(bitmask_t) == (sizeof(reg_t)));
     qlog_register_init(block->qubit_bitmask, block->size, key);
     assert(qlog_register_pool.list[key].root);
+    break;
+  case BLOCK_QLOG_DELETE:
+    qlog_register_delete(block, key);
     break;
   default:
     assert(0);

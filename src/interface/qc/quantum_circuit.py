@@ -128,6 +128,7 @@ class QuantumCircuit(qcpy_connect.Log):
         return 0
 
     def __del__(self) -> None:
+
         pass
 
     def set(self, circuit) -> None:
