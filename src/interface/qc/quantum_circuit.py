@@ -128,7 +128,7 @@ class QuantumCircuit(qcpy_connect.Log):
         return 0
 
     def __del__(self) -> None:
-        pass
+        self._delete()
 
     def set(self, circuit) -> None:
         """Sets the current state to a given one.

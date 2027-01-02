@@ -60,7 +60,16 @@ void exporter_process(qlog_t *qlog) {
   qlog_graph->node_count = 0;
   qlog->last_entry_id = 0;
 
+  assert(qlog->pending_exports > 0);
+  --qlog->pending_exports;
+  bool resume_delete = qlog->delete_pending && qlog->pending_exports == 0;
+
   pthread_mutex_unlock(&qlog->backlog.lock);
+
+  // without a pending delete, qlog could already be freed by the cleaner here
+  if (resume_delete) {
+    qlog_delete_send_async(qlog);
+  }
 }
 
 exporter_signal_item_t *exporter_signal_item_init(qlog_t *qlog) {

@@ -147,6 +147,14 @@ static void *qlog_thread_pool_cleaner(void *idx) {
 
     pthread_mutex_unlock(&qlog_thread_pool.cleaner[key].lock);
 
+    if (qlog_cleaner->delete) {
+      // qlog may be freed here, do not touch it afterwards
+      qlog_delete_handler(qlog_cleaner->qlog);
+      free(qlog_cleaner);
+      qlog_cleaner = NULL;
+      continue;
+    }
+
     qlog_backlog_handler(qlog_cleaner->qlog);
 
     if (qlog_cleaner->qlog->entry_count % QUBIT_MAX_SIZE == 0 &&
@@ -203,13 +211,14 @@ static void qlog_clean_append(qlog_clean_item_t *qlog_clean_item, size_t key,
   qlog_thread_pool.cleaner[key].queue.current_items += 1;
 }
 
-void qlog_clean_try_send_async(qlog_t *qlog) {
+static void qlog_clean_send_async_int(qlog_t *qlog, bool delete) {
   assert(qlog);
 
   size_t key = qlog->id % IMPORTER_FUNNEL;
   assert(key < IMPORTER_FUNNEL);
 
   qlog_clean_item_t *qlog_clean_item = qlog_clean_item_init(qlog);
+  qlog_clean_item->delete = delete;
 
   pthread_mutex_lock(&qlog_thread_pool.cleaner[key].lock);
 
@@ -217,4 +226,14 @@ void qlog_clean_try_send_async(qlog_t *qlog) {
   pthread_cond_signal(&qlog_thread_pool.cleaner[key].cond);
 
   pthread_mutex_unlock(&qlog_thread_pool.cleaner[key].lock);
+}
+
+void qlog_clean_send_async(qlog_t *qlog) {
+  assert(qlog);
+  qlog_clean_send_async_int(qlog, false);
+}
+
+void qlog_clean_send_delete_async(qlog_t *qlog) {
+  assert(qlog);
+  qlog_clean_send_async_int(qlog, true);
 }

@@ -37,6 +37,7 @@ typedef struct qlog_clean_item_t qlog_clean_item_t;
 
 struct qlog_clean_item_t {
   qlog_clean_item_t *next;
+  bool delete;
   qlog_t *qlog;
 };
 
@@ -78,5 +79,7 @@ void qlog_thread_pool_admin_start();
 void qlog_thread_pool_cleaners_init();
 
 void qlog_clean_try_send_async(qlog_t *qlog);
+
+void qlog_clean_send_delete_async(qlog_t *qlog);
 
 #endif

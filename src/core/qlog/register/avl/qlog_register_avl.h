@@ -25,4 +25,6 @@ qlog_register_node_t *qlog_register_node_find(qlog_register_node_t *root,
 qlog_register_node_t *qlog_register_node_init(qlog_register_node_t **root,
                                               reg_t reg, qubit_t qubits);
 
+qlog_t *qlog_register_node_avl_remove(qlog_register_node_t **root, reg_t reg);
+
 #endif

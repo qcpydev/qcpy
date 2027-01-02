@@ -230,3 +230,38 @@ void qlog_graph_insert(qlog_graph_t *qlog_graph, qlog_node_t *qlog_node,
   ++qlog_graph->total_node_count;
   ++qlog_graph->node_count;
 }
+
+/*
+ * Frees up to QLOG_DELETE_BATCH nodes, returns true once the graph is empty.
+ * Every node sits in exactly one qubit list, so the whole graph is torn down by
+ * walking next, the up/down links are not followed.
+ */
+bool qlog_graph_delete_handler(qlog_graph_t *qlog_graph) {
+  assert(qlog_graph);
+  size_t counter = 0;
+
+  for (size_t i = 0; i < qlog_graph->size; ++i) {
+    while (qlog_graph->nodes[i]) {
+      if (counter == QLOG_DELETE_BATCH) {
+        return false;
+      }
+
+      qlog_node_t *node = qlog_graph->nodes[i];
+      qlog_graph->nodes[i] = node->next;
+      free(node);
+      ++counter;
+    }
+
+    qlog_graph->nodes_last[i] = NULL;
+  }
+
+  qlog_graph->node_count = 0;
+  return true;
+}
+
+void qlog_graph_delete(qlog_graph_t *qlog_graph) {
+  assert(qlog_graph);
+  free(qlog_graph->nodes);
+  free(qlog_graph->nodes_last);
+  free(qlog_graph);
+}
