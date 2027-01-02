@@ -72,20 +72,20 @@ qlog_register_avl_handle_rotation(qlog_register_node_t *node) {
   int balance = qlog_register_avl_get_balance(node);
 
   if (balance >= AVL_LEFT_HEAVY) {
-    if (node->qlog->id > node->left->qlog->id) {
+    if (qlog_register_avl_get_balance(node->left) < 0) {
       node->left = qlog_register_avl_rotate_left(node->left);
     }
     return qlog_register_avl_rotate_right(node);
   }
 
   if (balance <= AVL_RIGHT_HEAVY) {
-    if (node->qlog->id < node->right->qlog->id) {
+    if (qlog_register_avl_get_balance(node->right) > 0) {
       node->right = qlog_register_avl_rotate_right(node->right);
     }
     return qlog_register_avl_rotate_left(node);
   }
 
-  return NULL;
+  return node;
 }
 
 static qlog_register_node_t *
@@ -132,7 +132,8 @@ qlog_register_node_t *qlog_register_node_find(qlog_register_node_t *root,
 
 qlog_register_node_t *qlog_register_node_init(qlog_register_node_t **root,
                                               reg_t reg, qubit_t qubits) {
-  assert(&reg);
+  assert(root);
+  assert(reg != 0);
   qlog_register_node_t *qlog_reg_node = NULL;
   qlog_reg_node =
       (qlog_register_node_t *)calloc(1, sizeof(qlog_register_node_t));
@@ -148,66 +149,75 @@ qlog_register_node_t *qlog_register_node_init(qlog_register_node_t **root,
   return qlog_reg_node;
 }
 
+/*
+ * Unlinks the smallest node of the subtree and hands it back through min,
+ * returns the new (rebalanced) root of the subtree.
+ */
 static qlog_register_node_t *
-qlog_register_find_min_value(qlog_register_node_t *node) {
-  assert(node);
+qlog_register_avl_detach_min(qlog_register_node_t *node,
+                             qlog_register_node_t **min) {
+  assert(node && min);
 
-  qlog_register_node_t *traverse = node;
-  while (traverse->left) {
-    traverse = traverse->left;
+  if (!node->left) {
+    *min = node;
+    return node->right;
   }
 
-  return traverse;
+  node->left = qlog_register_avl_detach_min(node->left, min);
+
+  return qlog_register_avl_handle_rotation(node);
 }
 
+/*
+ * Nodes are relinked instead of having their contents copied over, the LRU
+ * cache holds pointers to nodes so a node must keep its address for as long as
+ * its qlog is registered.
+ */
 static qlog_register_node_t *
-qlog_register_node_remove(qlog_register_node_t *root, reg_t reg, qlog_t *qlog) {
-  if (root) {
+qlog_register_node_remove(qlog_register_node_t *root, reg_t reg,
+                          qlog_t **qlog) {
+  assert(qlog);
+
+  if (!root) {
     return NULL;
   }
 
-  if (root->qlog->id < reg) {
-    root->right = qlog_register_node_remove(root->right, reg, qlog);
-  } else if (root->qlog->id > reg) {
+  if (reg < root->qlog->id) {
     root->left = qlog_register_node_remove(root->left, reg, qlog);
+  } else if (reg > root->qlog->id) {
+    root->right = qlog_register_node_remove(root->right, reg, qlog);
   } else {
-    qlog = root->qlog;
+    qlog_register_node_t *left = root->left;
+    qlog_register_node_t *right = root->right;
 
-    if ((root->left == NULL) || (root->right == NULL)) {
-      qlog_register_node_t *temp = root->left ? root->left : root->right;
+    *qlog = root->qlog;
+    free(root);
 
-      if (temp == NULL) {
-        temp = root;
-        root = NULL;
-      } else {
-        *root = *temp;
-      }
-
-      free(temp);
-    } else {
-      qlog_register_node_t *temp = qlog_register_find_min_value(root->right);
-      *root = *temp;
-
-      root->right =
-          qlog_register_node_remove(root->right, temp->qlog->id, NULL);
+    if (!left) {
+      return right;
     }
+
+    if (!right) {
+      return left;
+    }
+
+    qlog_register_node_t *successor = NULL;
+    right = qlog_register_avl_detach_min(right, &successor);
+
+    successor->left = left;
+    successor->right = right;
+    root = successor;
   }
 
-  if (root == NULL) {
-    return NULL;
-  }
-
-  qlog_register_avl_handle_rotation(root);
-
-  return root;
+  return qlog_register_avl_handle_rotation(root);
 }
 
 qlog_t *qlog_register_node_avl_remove(qlog_register_node_t **root, reg_t reg) {
-  assert(*root);
+  assert(root && *root);
   assert(reg != 0);
   qlog_t *qlog = NULL;
 
-  qlog_register_node_t *qlog_node = qlog_register_node_remove(*root, reg, qlog);
+  *root = qlog_register_node_remove(*root, reg, &qlog);
   assert(!qlog_register_node_find(*root, reg));
   assert(qlog);
 

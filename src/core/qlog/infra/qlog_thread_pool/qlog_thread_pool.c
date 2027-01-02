@@ -147,6 +147,14 @@ static void *qlog_thread_pool_cleaner(void *idx) {
 
     pthread_mutex_unlock(&qlog_thread_pool.cleaner[key].lock);
 
+    if (qlog_cleaner->delete) {
+      // qlog may be freed here, do not touch it afterwards
+      qlog_delete_handler(qlog_cleaner->qlog);
+      free(qlog_cleaner);
+      qlog_cleaner = NULL;
+      continue;
+    }
+
     qlog_backlog_handler(qlog_cleaner->qlog);
 
     if (qlog_cleaner->qlog->entry_count % QUBIT_MAX_SIZE == 0 &&

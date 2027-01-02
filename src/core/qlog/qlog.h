@@ -40,6 +40,8 @@ typedef struct qlog_t {
   reg_t id;                   // id from the qlog_register
   qubit_t qubit_count;        // number of qubits
   bool was_dispatched;        // dispatched to be handled by quack
+  size_t pending_exports;     // flushes exporter still holds (backlog.lock)
+  bool delete_pending;        // exporter resumes the delete (backlog.lock)
 } qlog_t;
 
 typedef enum {
@@ -68,5 +70,6 @@ void qlog_add_to_backlog(qlog_t *qlog, block_t *block);
 void qlog_backlog_handler(qlog_t *qlog);
 void qlog_backlog_handler_int(qlog_t *qlog);
 void qlog_delete_send_async(qlog_t *qlog);
+void qlog_delete_handler(qlog_t *qlog);
 
 #endif

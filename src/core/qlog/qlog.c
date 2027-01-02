@@ -56,6 +56,10 @@ void qlog_append(qlog_t *qlog, block_t *block) {
 void qlog_flush_handler(qlog_t *qlog, bitmask_t work_id) {
   assert(qlog);
 
+  pthread_mutex_lock(&qlog->backlog.lock);
+  ++qlog->pending_exports;
+  pthread_mutex_unlock(&qlog->backlog.lock);
+
   exporter_signal_item_append(qlog, work_id);
 }
 
@@ -209,8 +213,14 @@ static bool qlog_delete_backlog_handler(qlog_t *qlog) {
   while (qlog_backlog && items_deleted < QLOG_DELETE_BATCH) {
     item_to_remove = qlog_backlog;
     qlog_backlog = qlog_backlog->next;
-    qlog_backlog_item_delete(qlog_backlog);
+    qlog_backlog_item_delete(item_to_remove);
+    --qlog->backlog.count;
     ++items_deleted;
+  }
+
+  qlog->backlog.items = qlog_backlog;
+  if (!qlog_backlog) {
+    qlog->backlog.last = NULL;
   }
 
   return qlog->backlog.count == 0;
@@ -226,11 +236,20 @@ void qlog_delete_handler(qlog_t *qlog) {
   bool ok_to_delete = false;
 
   pthread_mutex_lock(&qlog->backlog.lock);
+
+  if (qlog->pending_exports > 0) {
+    // exporter still has this qlog queued, it sends the delete back once done
+    qlog->delete_pending = true;
+    pthread_mutex_unlock(&qlog->backlog.lock);
+    return;
+  }
+
   ok_to_delete = qlog_delete_structures(qlog);
   pthread_mutex_unlock(&qlog->backlog.lock);
 
   if (ok_to_delete) {
     pthread_mutex_destroy(&qlog->backlog.lock);
+    qlog_graph_delete(qlog->graph);
     free(qlog);
     return;
   }

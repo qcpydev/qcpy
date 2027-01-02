@@ -142,7 +142,8 @@ static void qlog_register_cache_remove_entry(size_t key, reg_t reg) {
   qlog_register_lru_item_t *qlog_reg_lru = qlog_reg_cache_lru->ptr_list;
 
   while (qlog_reg_lru != NULL) {
-    if (qlog_reg_lru->qlog_register_buf->qlog->id == reg) {
+    if (qlog_reg_lru->qlog_register_buf &&
+        qlog_reg_lru->qlog_register_buf->qlog->id == reg) {
       qlog_reg_lru->qlog_register_buf = NULL;
       return;
     }
